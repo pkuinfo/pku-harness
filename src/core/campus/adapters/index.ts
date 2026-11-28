@@ -5,6 +5,7 @@
 import './bdkj';
 import './cwfw';
 import './cwpay';
+import './disk';
 import './elective';
 import './epe';
 import './langbase';

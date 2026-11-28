@@ -341,6 +341,7 @@ export const app = {
       xiaobei: '小北',
       zhixue: '小北智学',
       epe: '智慧场馆',
+      disk: '北大网盘',
     },
     errors: {
       notSignedIn: '还没有登录校园账号（设置 → 校园账号）',

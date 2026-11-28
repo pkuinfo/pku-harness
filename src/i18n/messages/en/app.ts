@@ -339,6 +339,7 @@ export const app: Messages['app'] = {
       xiaobei: 'XiaoBei',
       zhixue: 'XiaoBei Learning',
       epe: 'Sports venues',
+      disk: 'PKU Cloud Disk',
     },
     errors: {
       notSignedIn: 'You’re not signed in to your campus account (Settings → Campus account).',
