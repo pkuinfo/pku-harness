@@ -95,8 +95,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     environment: ${{ github.event_name == 'push' && 'release' || 'apk-dry-run' }}
+    # x86_64 is only for emulators and x86 devices: when its runner fails (v1.0.31 lost it twice,
+    # "the hosted runner lost communication"), the phones' APKs still publish without it.
+    continue-on-error: ${{ matrix.abi == 'x86_64' }}
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         abi: [arm64-v8a, armeabi-v7a, x86_64]
     env:
@@ -170,8 +173,10 @@ jobs:
           mkdir -p ../dist
           ok=
           for i in 1 2 3 4; do
-            if ./gradlew assembleRelease -PreactNativeArchitectures="$ABI" --max-workers=4 --no-daemon -x lintVitalRelease \
-              -Dorg.gradle.jvmargs="-Xmx6g -XX:MaxMetaspaceSize=1g -XX:+HeapDumpOnOutOfMemoryError" \
+            # 3 workers and a 5 GB heap leave room on the 16 GB runner for the Kotlin daemon and the
+            # native compilers: a starved runner stops answering and the job is lost.
+            if ./gradlew assembleRelease -PreactNativeArchitectures="$ABI" --max-workers=3 --no-daemon -x lintVitalRelease \
+              -Dorg.gradle.jvmargs="-Xmx5g -XX:MaxMetaspaceSize=1g -XX:+HeapDumpOnOutOfMemoryError" -Dkotlin.daemon.jvm.options=-Xmx2g \
               -Dorg.gradle.internal.repository.max.retries=8 -Dorg.gradle.internal.repository.initial.backoff=2000; then
               ok=1; break
             fi
@@ -191,6 +196,9 @@ jobs:
   # fingerprint) and publishes them. No secrets here.
   publish:
     needs: [check, build]
+    # Runs when the phones' builds passed, also if the optional x86_64 build failed (Inspect checks
+    # that arm64-v8a and armeabi-v7a are there).
+    if: ${{ !cancelled() && needs.check.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -213,6 +221,10 @@ jobs:
           : > dist/rows.md
           for ABI in $ABIS; do
             NAME="pku-harness-${{ needs.check.outputs.version }}-$ABI.apk"
+            if [ ! -f "dist/$NAME" ]; then
+              if [ "$ABI" = x86_64 ]; then echo "::warning::$NAME is missing (its build failed); publishing without it"; continue; fi
+              echo "::error::$NAME is missing"; exit 1
+            fi
             "$APKSIGNER" verify --print-certs "dist/$NAME" > dist/certs.txt
             cat dist/certs.txt
             if grep -q "CN=Android Debug" dist/certs.txt; then
