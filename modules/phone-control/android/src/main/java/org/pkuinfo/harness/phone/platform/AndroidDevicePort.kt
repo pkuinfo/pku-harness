@@ -328,15 +328,17 @@ class AndroidDevicePort(
             private var mirror: DisplayMirror? = null
 
             /**
-             * A page that starts over when moved ([StartsOver]: a WeChat mini program) stays on Copilot's
-             * display, and the user gets it full screen, live, with their touches sent to it
-             * ([DisplayMirror]): the exact page Copilot left, wherever Copilot was working. False when
-             * it can't be shown that way (another page, the phone locked); the move is used then.
+             * Every handoff stays on Copilot's display: the user gets it full screen, live, with their
+             * touches (and the keyboard, which opens on that display) going to it ([DisplayMirror]), so
+             * they get the exact page Copilot left. Moving an app to the user's screen can recreate it
+             * (a WeChat mini program then starts over on its first page, see [StartsOver]).
+             * False, and the app is moved as before, when the phone is locked or the page is protected
+             * from capture (FLAG_SECURE draws black on Copilot's display, so the user would see nothing).
              */
             private suspend fun handOverInPlace(task: Int): Boolean {
                 val own = display.current ?: return false
-                if (!StartsOver.whenRecreated(runCatching { helper.topActivity(own.displayId) }.getOrNull())) return false
                 if (isMainLocked()) return false
+                if (runCatching { read().protected }.getOrDefault(true)) return false
                 val shown = withContext(Dispatchers.Main) {
                     val view = DisplayMirror(accessibility(), helper, own)
                     if (view.show()) view.also { mirror = it } else null

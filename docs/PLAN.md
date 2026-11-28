@@ -331,5 +331,10 @@ doesn't keep (the shop, the options).
   Copilot reads the page where it is. Moving to the user's screen as the page opens is off
   (`SETTLE_ON_OPEN`). Measured on the Galaxy: the WeChat Pay sheet opens and is readable on Copilot's
   display (no FLAG_SECURE). The move is still used when the phone is locked at the handoff.
-- [ ] Not yet: two-finger gestures and typing in the live view (no IME there), and back gestures go
-  to the app under the view. Other mini program hosts (Alipay) are not in `StartsOver` yet.
+- [x] Every app is handed over in place (the user's call, 2026-11-28), not only mini programs. The
+  keyboard opens on Copilot's display (`DISPLAY_IME_POLICY_LOCAL`), so typing works in the live view.
+  Moved as before when the phone is locked or the page is protected from capture (FLAG_SECURE draws
+  black on Copilot's display).
+- [ ] To check on device: payment SDKs that refuse a virtual display (Meituan's cashier reported a
+  parameter error there before) now run there at the user's pay tap. Not yet: two-finger gestures
+  in the live view, and back gestures go to the app under it.
