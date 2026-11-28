@@ -5,12 +5,15 @@
 import './bdkj';
 import './cwfw';
 import './cwpay';
+import './directory';
 import './disk';
 import './elective';
 import './epe';
 import './langbase';
 import './library';
 import './mail';
+import './repair';
 import './simso';
+import './wproc';
 import './wyqqh';
 import './zhixue';

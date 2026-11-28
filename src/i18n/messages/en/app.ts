@@ -342,6 +342,9 @@ export const app: Messages['app'] = {
       wyqqh: 'Tsinghua entry consent',
       epe: 'Sports venues',
       disk: 'PKU Cloud Disk',
+      wproc: 'Shuttle booking',
+      repair: 'Repairs',
+      directory: 'People search',
     },
     errors: {
       notSignedIn: 'You’re not signed in to your campus account (Settings → Campus account).',
@@ -368,6 +371,7 @@ export const app: Messages['app'] = {
       unknownReason: 'unknown reason',
       noService: 'No campus service named {service}',
       localFilesOnly: 'Only files picked on this phone can be uploaded ({name})',
+      offCampusHost: '{service} ({host}) only works on the campus network. Connect to PKU or PKU Secure and try again, without a proxy or VPN.',
       offCampus: 'The Finance portal (cwfw.pku.edu.cn) only works on the campus network. Connect to PKU or PKU Secure and try again, without a proxy or VPN.',
       cwfwRejected: 'The Finance portal rejected the IAAA sign-in. Check your account status.',
       cwfwDisabled: 'The Finance portal couldn’t set up your session. Your account may be disabled.',

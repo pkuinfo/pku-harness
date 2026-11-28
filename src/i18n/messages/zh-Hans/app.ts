@@ -344,6 +344,9 @@ export const app = {
       wyqqh: '畅行清华',
       epe: '智慧场馆',
       disk: '北大网盘',
+      wproc: '班车预约',
+      repair: '报修',
+      directory: '人员查询',
     },
     errors: {
       notSignedIn: '还没有登录校园账号（设置 → 校园账号）',
@@ -370,6 +373,7 @@ export const app = {
       unknownReason: '未知原因',
       noService: '没有这个校园服务：{service}',
       localFilesOnly: '只能上传本机选择的文件（{name}）',
+      offCampusHost: '{service}（{host}）只能在校园网内访问：请连接校园网（PKU / PKU Secure）后再试，不要走代理或 VPN。',
       offCampus: '财务门户（cwfw.pku.edu.cn）只能在校园网内访问：请连接校园网（PKU / PKU Secure）后再试，不要走代理或 VPN。',
       cwfwRejected: '财务门户拒绝了统一认证，请检查账号状态',
       cwfwDisabled: '财务门户初始化失败，账号可能已停用',

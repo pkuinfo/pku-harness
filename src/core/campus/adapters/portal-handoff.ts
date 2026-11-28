@@ -16,13 +16,18 @@ import { t } from '@/i18n';
 
 const PORTAL_BASE = 'https://portal.pku.edu.cn/portal2017';
 
-export type PortalAppName = 'rec' | 'xiaobei' | 'zhixue' | 'simso' | 'wyqqh';
+export type PortalAppName = 'rec' | 'xiaobei' | 'zhixue' | 'simso' | 'wyqqh' | 'wproc' | 'repair' | 'directory';
 
 /**
- * Fresh portal hand-off for `appId`: the (absolute) callback URL and its token. `extra` is appended
- * to appSysRedir.do as-is, for apps that take a page argument (simso: `p1=<portletId>`).
+ * Fresh portal hand-off for `appId`: the (absolute) callback URL and its token. `extra` adds query
+ * parameters some apps need (simso: `p1=<portletId>`, publicQuery: `p1=personQuery`).
  */
-export async function portalHandoff(session: CampusSessionId, appId: string, name: PortalAppName, extra?: Record<string, string>): Promise<{ location: string; token: string }> {
+export async function portalHandoff(
+  session: CampusSessionId,
+  appId: string,
+  name: PortalAppName,
+  extra: Record<string, string> = {},
+): Promise<{ location: string; token: string }> {
   const { username, password } = await credentials();
   const iaaaToken = await iaaaSignIn(PORTAL_APP, username, password, serviceName(name));
   await resetSession(session);
@@ -33,7 +38,7 @@ export async function portalHandoff(session: CampusSessionId, appId: string, nam
   });
   if (sso.status >= 400) throw new Error(t('app.campus.errors.signInHttp', { service: serviceName('portal'), status: sso.status }));
   const redir = await campusFetch(session, {
-    url: `${PORTAL_BASE}/util/appSysRedir.do?${Object.entries({ appId, ...extra }).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')}`,
+    url: `${PORTAL_BASE}/util/appSysRedir.do?appId=${encodeURIComponent(appId)}${Object.entries(extra).map(([k, v]) => `&${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('')}`,
     followRedirects: false,
     headers: APP_HEADERS,
   });
