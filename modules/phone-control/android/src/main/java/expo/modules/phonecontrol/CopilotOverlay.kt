@@ -130,8 +130,12 @@ class CopilotOverlay(private val service: ScreenAccessibility, private val sessi
                     val approval = PhoneOverlayBridge.approval?.takeIf { it.sessionId == sessionId }
                     // A new approval opens the panel, so a minimized ball never leaves a task waiting unseen.
                     if (approval != null && approval.id != lastApproval) { lastApproval = approval.id; expanded = true }
-                    // A handoff opens the panel too: it says what to do and holds the Done button.
-                    if (handed && !wasHanded) expanded = true
+                    // A handoff opens the panel too: it says what to do and holds the Done button. Also with
+                    // Harness in front: a page handed over in place is shown over Harness (DisplayMirror),
+                    // and the ball would otherwise stay closed on top of it.
+                    if (handed && !wasHanded) { expanded = true; openInFront = true }
+                    // Handed back (Done): over Harness it goes back to the ball, as before the handoff.
+                    if (!handed && wasHanded) openInFront = false
                     wasHanded = handed
                     val front = harnessInFront() ?: inFront
                     if (front != inFront) { inFront = front; if (!front) openInFront = false }
