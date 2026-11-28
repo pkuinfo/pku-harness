@@ -291,8 +291,8 @@ as: json                    # json | text | html | response | sse
   can't upload any other local file. Picking and uploading both need `userOnly: true` on the tool:
   files leave the phone only after a tap on the plugin's screen, never from the agent. A screen
   can pick in one tap (show the files) and submit in the next. Without `timeout`, an upload may
-  use the whole run (60 s). Recorded tests give the picker's answer as `picked: [...]`.
-- Per run: ≤ 60 requests, ≤ 4 in flight, ≤ 60 s total.
+  use the whole run (60 s); time spent in the picker or a captcha doesn't count. Recorded tests give the picker's answer as `picked: [...]`.
+- Per run: ≤ 60 requests, ≤ 4 in flight, ≤ 60 s total (time waiting for the user in a picker or captcha not counted).
 
 ### 6.2 Expressions and templates
 
@@ -407,6 +407,7 @@ fixed effect; the tool calling it must declare at least that effect.
 | `sms` | `awaitCode()` | read | One-tap SMS code (user-mediated) |
 | `files` | `pick({types})` | read | User picks a file; returns a handle for `request.multipart`. `userOnly` tools only |
 | `crypto` | `sha256(text)` | read | For request signing |
+| `captcha` | `clickWord({ image, words, secretKey, token, title? })` | read | A click-word captcha (AJ-Captcha) the user solves by tapping in the app's sheet → `{ pointJson, captchaVerification }` (AES-ECB with `secretKey`, as the site's page builds them) or null when cancelled. `userOnly` tools only; never solved automatically. Recorded tests give the answers as `captcha: [...]` |
 
 New abilities are added to the harness (TypeScript, `@pku-harness/sdk` `lang/abilities.ts`),
 reviewed once, and then every plugin can use them. This is the extension point for things the

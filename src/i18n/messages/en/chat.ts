@@ -337,6 +337,18 @@ export const chat: Messages['chat'] = {
     grantOverlayTitle: '“{plugin}” wants to use {app}',
     grantOverlayDetail: 'Allowing covers this task only. To always allow it, answer in PKU harness.',
   },
+  captcha: {
+    eyebrow: 'Security check',
+    title: 'Tap the characters in order',
+    wordsLabel: 'Characters to tap in order: {words}',
+    imageLabel: 'Captcha picture: tap the characters listed above, in order',
+    next: 'Tap “{word}” ({done}/{total})',
+    ready: 'All tapped: confirm to submit',
+    undo: 'Undo',
+    reset: 'Start over',
+    note: 'You solve the captcha yourself; the app never reads or taps it for you.',
+    confirm: 'Confirm',
+  },
   verification: {
     eyebrow: '{service} · PKU IAAA sign-in',
     titleSms: 'Enter the SMS code',

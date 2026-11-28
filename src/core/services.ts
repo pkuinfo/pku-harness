@@ -1,5 +1,6 @@
 import { phoneService } from '@/core/phone/service';
 import { awaitSmsCode } from '@/core/campus/sms';
+import { askClickWord } from '@/core/captcha/prompt';
 import * as Crypto from 'expo-crypto';
 import * as DocumentPicker from 'expo-document-picker';
 import * as WebBrowser from 'expo-web-browser';
@@ -65,6 +66,11 @@ const host: HostServices = {
       if (res.canceled) return [];
       return res.assets.map((a) => ({ name: a.name, mime: a.mimeType || 'application/octet-stream', size: a.size ?? null, uri: a.uri }));
     },
+  },
+  // Click-word captchas (sdk captcha.ts): the user taps the words in the app's sheet
+  // (components/captcha-prompt.tsx); the answer is built from those taps only.
+  captcha: {
+    clickWord: (req) => askClickWord(req),
   },
   crypto: {
     sha256: (text) => Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, text, { encoding: Crypto.CryptoEncoding.HEX }),

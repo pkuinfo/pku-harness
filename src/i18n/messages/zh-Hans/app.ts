@@ -564,6 +564,7 @@ export const app = {
         campusPage: '以登录状态打开校园网站',
         sms: '读取一条短信验证码（需你允许）',
         files: '选择文件（由你选）',
+        captcha: '弹出验证码，由你自己点选',
         crypto: '请求签名',
         cloud: '它的云端功能',
       },

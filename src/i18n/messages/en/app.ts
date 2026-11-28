@@ -560,6 +560,7 @@ export const app: Messages['app'] = {
         campusPage: 'Open campus sites signed in',
         sms: 'Read one SMS code (you allow it)',
         files: 'Pick files (you choose)',
+        captcha: 'Show captchas for you to solve (you tap)',
         crypto: 'Request signing',
         cloud: 'Its cloud functions',
       },

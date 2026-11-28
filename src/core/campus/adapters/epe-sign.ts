@@ -1,3 +1,5 @@
+import forge from 'node-forge';
+
 /**
  * 智慧场馆 (epe.pku.edu.cn/venue-server) request signing, pkucli docs/portal-apps-api.md §3.2
  * (checked against the site's `window.setSign`, 2026-11-28):
@@ -48,6 +50,45 @@ export function parsePairs(encoded: string): Record<string, string> {
     out[dec(i < 0 ? part : part.slice(0, i))] = i < 0 ? '' : dec(part.slice(i + 1));
   }
   return out;
+}
+
+// ── orderPin (booking submit) ─────────────────────────────────────────────────────────────────
+
+/**
+ * The submit body's `orderPin` (pkucli docs/portal-services-api.md §1.4): the PC page's
+ * `submitData(e)` in chunk-1114c466 sends `keySetPassword(e.clientX + "," + e.clientY)`, the
+ * position of the click on 提交. keySetPassword (chingo.*.js `Q`) is
+ * `AES.encrypt(Utf8(text), Utf8(H), { iv: Utf8(B), mode: CBC, padding: Pkcs7 }).ciphertext.toString()`
+ * (hex), with H / B the config's joined arrays `k` and `v`.
+ */
+const PIN_KEY = ['c1h', '2i', '5n6g', '2o', '2k', '4a7'].join('');
+const PIN_IV = ['C2', 'H3', 'I4N', '5G2O', '3K', '1E4'].join('');
+
+export function epeOrderPin(clientX: number, clientY: number): string {
+  const cipher = forge.cipher.createCipher('AES-CBC', PIN_KEY);
+  cipher.start({ iv: PIN_IV });
+  cipher.update(forge.util.createBuffer(forge.util.encodeUtf8(`${clientX},${clientY}`)));
+  cipher.finish();
+  return cipher.output.toHex();
+}
+
+/** A click on a desktop page's 提交 button: whole CSS pixels, like MouseEvent.clientX/Y. */
+export function submitClick(random: () => number = Math.random): { x: number; y: number } {
+  return { x: 860 + Math.floor(random() * 240), y: 620 + Math.floor(random() * 160) };
+}
+
+/**
+ * Fill an empty `orderPin` in an order/submit form body (plugins send `orderPin=` and can't do AES).
+ * Other bodies, and a pin the caller already set, are returned unchanged.
+ */
+export function withOrderPin(path: string, body: string | undefined, pin: () => string): string | undefined {
+  if (path !== '/api/reservation/order/submit' || !body) return body;
+  const pairs = parsePairs(body);
+  if (!('orderPin' in pairs) || pairs.orderPin !== '') return body;
+  pairs.orderPin = pin();
+  return Object.entries(pairs)
+    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+    .join('&');
 }
 
 // ── MD5 (RFC 1321) over the UTF-8 bytes of a string ───────────────────────────────────────────

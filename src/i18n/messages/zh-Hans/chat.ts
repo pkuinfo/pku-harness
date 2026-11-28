@@ -342,6 +342,18 @@ export const chat = {
     grantOverlayTitle: '「{plugin}」想使用「{app}」',
     grantOverlayDetail: '允许仅用于这次任务。如需始终允许，请在 PKU harness 中回答。',
   },
+  captcha: {
+    eyebrow: '安全验证',
+    title: '按顺序点击图中的字',
+    wordsLabel: '要依次点击的字：{words}',
+    imageLabel: '验证码图片，按顺序点击上面列出的字',
+    next: '点「{word}」（{done}/{total}）',
+    ready: '都点好了，确认后提交',
+    undo: '撤销',
+    reset: '重来',
+    note: '验证码由你自己完成，应用不会识别或代点。',
+    confirm: '确认',
+  },
   verification: {
     eyebrow: '{service} · 统一身份认证',
     titleSms: '需要短信验证码',

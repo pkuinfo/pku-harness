@@ -20,6 +20,7 @@ import { CloudConsentPrompt } from '@/components/cloud-consent-prompt';
 import { wakeAurora } from '@/components/aurora';
 import { UpdatePrompt } from '@/components/update-prompt';
 import { VerificationPrompt } from '@/components/verification-prompt';
+import { CaptchaPrompt } from '@/components/captcha-prompt';
 import { boot } from '@/core/boot';
 import { useNotificationRouting } from '@/core/notify/use-routing';
 import { radius, useTheme, useThemeName } from '@/theme';
@@ -110,6 +111,7 @@ export default function RootLayout() {
         <ApprovalPrompt />
         <CloudConsentPrompt />
         <VerificationPrompt />
+        <CaptchaPrompt />
         <UpdatePrompt />
       </ThemeProvider>
       </KeyboardProvider>

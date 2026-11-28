@@ -1,9 +1,9 @@
 /// <reference types="bun" />
-import { createHash } from 'node:crypto';
+import { createCipheriv, createHash } from 'node:crypto';
 
 import { describe, expect, test } from 'bun:test';
 
-import { epeSign, epeSignHeaders, md5, parsePairs } from './epe-sign';
+import { epeOrderPin, epeSign, epeSignHeaders, md5, parsePairs, submitClick, withOrderPin } from './epe-sign';
 
 describe('md5', () => {
   test('RFC 1321 vectors', () => {
@@ -39,5 +39,32 @@ describe('epeSign', () => {
 describe('parsePairs', () => {
   test('decodes form and query strings', () => {
     expect(parsePairs('roleid=3&q=%E7%BE%BD+x&flag&')).toEqual({ roleid: '3', q: '羽 x', flag: '' });
+  });
+});
+
+describe('orderPin (keySetPassword of the 提交 click)', () => {
+  test('fixed vector (openssl enc -aes-128-cbc, key c1h2i5n6g2o2k4a7, iv C2H3I4N5G2O3K1E4)', () => {
+    expect(epeOrderPin(1003, 712)).toBe('e9ab4ffebfbdc868c574c5605bad3010');
+  });
+
+  test('matches node:crypto for other clicks', () => {
+    for (const [x, y] of [[0, 0], [860, 620], [1099, 779], [12345, 67890]] as const) {
+      const c = createCipheriv('aes-128-cbc', Buffer.from('c1h2i5n6g2o2k4a7'), Buffer.from('C2H3I4N5G2O3K1E4'));
+      expect(epeOrderPin(x, y)).toBe(Buffer.concat([c.update(`${x},${y}`, 'utf8'), c.final()]).toString('hex'));
+    }
+  });
+
+  test('a click inside the page, in whole pixels', () => {
+    expect(submitClick(() => 0)).toEqual({ x: 860, y: 620 });
+    expect(submitClick(() => 0.9999)).toEqual({ x: 1099, y: 779 });
+  });
+
+  test('fills only an empty orderPin of order/submit, keeping the other fields and their order', () => {
+    const body = 'captchaVerification=a%2Bb&reservationOrderJson=%5B%7B%22spaceId%22%3A%22155%22%7D%5D&orderPin=&venueSiteId=60';
+    expect(withOrderPin('/api/reservation/order/submit', body, () => 'PIN')).toBe('captchaVerification=a%2Bb&reservationOrderJson=%5B%7B%22spaceId%22%3A%22155%22%7D%5D&orderPin=PIN&venueSiteId=60');
+    expect(withOrderPin('/api/reservation/order/submit', 'orderPin=set', () => 'PIN')).toBe('orderPin=set');
+    expect(withOrderPin('/api/reservation/order/submit', 'venueSiteId=60', () => 'PIN')).toBe('venueSiteId=60');
+    expect(withOrderPin('/api/captcha/check', 'orderPin=', () => 'PIN')).toBe('orderPin=');
+    expect(withOrderPin('/api/reservation/order/submit', undefined, () => 'PIN')).toBeUndefined();
   });
 });

@@ -2,7 +2,7 @@ import { credentials, registerCampusService, serviceName } from '../account';
 import { campusFetch, cookieValue, form, FORM, resetSession, type CampusResponse, type RequestOptions } from '../http';
 import { iaaaSignIn, type IaaaApp } from '../iaaa';
 
-import { epeSignHeaders, parsePairs, type SignValue } from './epe-sign';
+import { epeOrderPin, epeSignHeaders, parsePairs, submitClick, withOrderPin, type SignValue } from './epe-sign';
 
 import { secrets } from '@/core/store/secrets';
 import { t } from '@/i18n';
@@ -19,8 +19,9 @@ import { t } from '@/i18n';
  *   5. Every call sends `cgAuthorization: <token>` (kept in memory + SecureStore).
  * Every call is signed (§3.2, epe-sign.ts); GETs get nocache=<timestamp> first. Plugins send
  * paths after /venue-server (or full URLs under it); the access token is scrubbed from answers.
- * Booking needs a click captcha, which we never solve: plugins show free courts and send the
- * user to https://epe.pku.edu.cn/venue/venue-reservation/<siteId> (§3.4).
+ * Booking (pkucli docs/portal-services-api.md §1) needs a click captcha, which we never solve:
+ * the user taps it in the app (host ability captcha.clickWord). An order/submit body with an empty
+ * `orderPin` gets the site's pin filled in here (epe-sign.ts epeOrderPin), before signing.
  */
 
 const SESSION = 'epe';
@@ -166,7 +167,11 @@ async function request(req: RequestOptions, retried = false): Promise<CampusResp
   const url = req.url.startsWith('http') ? req.url : `${BASE}${req.url.startsWith('/') ? '' : '/'}${req.url}`;
   if (!url.startsWith(`${BASE}/`)) throw new Error('epe 服务只接受 epe.pku.edu.cn/venue-server 的地址');
   const auth = await currentToken();
-  const res = await signedFetch({ ...req, url }, { cgAuthorization: auth });
+  const body = (req.method ?? 'GET') === 'POST' ? withOrderPin(split(url).path, req.body, () => {
+    const { x, y } = submitClick();
+    return epeOrderPin(x, y);
+  }) : req.body;
+  const res = await signedFetch({ ...req, url, body }, { cgAuthorization: auth });
   if (lost(res) && !retried) {
     token = null;
     await secrets.delete(TOKEN_SECRET).catch(() => {});

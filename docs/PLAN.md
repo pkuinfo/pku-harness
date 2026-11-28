@@ -270,6 +270,23 @@ Each task ends with: typecheck + lint pass, and (for UI) a screenshot check on t
   attach files when sending.
 - [ ] Live check of the adapter on a device (needs the user's sign-in and SMS code).
 
+## 智慧场馆 booking with a user-solved captcha (2026-11-28)
+
+- [x] Host ability `captcha.clickWord` (SDK `captcha.ts`, `lang/abilities.ts`; userOnly): a native
+  sheet (`components/captcha-prompt.tsx`) shows the AJ-Captcha picture and the words to tap in
+  order, numbered markers, undo / start over, confirm. Taps become 310×155 points and the
+  site's `pointJson` / `captchaVerification` (AES-ECB, `core/captcha/click-word.ts`, vectors
+  from openssl + node:crypto). Never solved automatically.
+- [x] epe adapter fills `orderPin` of order/submit (`epe-sign.ts epeOrderPin`, AES-CBC with the
+  site's fixed key, as chunk-1114c466 `submitData`).
+- [x] `sports` 0.3.0: `book` (day/info check → captcha get/check with one retry → order/submit →
+  order/detail + order/pay; free confirmed, paid opens schoolPayUrl), `cancel` (preview with
+  the cancel notice, then confirm), parsed `orders`; home screen: tap a free time → confirm →
+  book. Every write payload mirrors the site's JS and is covered by recorded tests only.
+- [ ] Live check on a device: the captcha sheet's taps inside the Material sheet (marker
+  positions, scaling), captcha/check, a free booking, a paid one up to the payment page,
+  cancel. No write has been sent to the real site yet.
+
 ## Copilot: mini programs are worked on the user's screen (2026-11-28)
 
 Why a handed-over WeChat mini program came back on its first page: its activity (`AppBrandUI`,
