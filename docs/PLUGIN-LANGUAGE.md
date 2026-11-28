@@ -216,9 +216,10 @@ bound names, `input`, `constants`, `functions`, and `now`.
 | Step | Shape | Does |
 |---|---|---|
 | value | `{ let, value: expr }` | Bind an expression. |
-| request | `{ let, request: Request, as?: json\|text\|html\|response }` | One HTTP request (§6.1). |
+| request | `{ let, request: Request, as?: json\|text\|html\|response\|sse }` | One HTTP request (§6.1). |
 | each | `{ let, each: expr, concurrency?: 1–4, request \| steps \| value }` | Map over a list (≤ 50 items); `item`, `index` in scope; results in order. |
 | paginate | `{ let, paginate: { request, next: expr, items: expr, max: 1–30 or expr } }` | Repeat a request while `next` (evaluated on each page) is non-null; collect `items`. |
+| poll | `{ let, poll: { request, until: expr, every?: 0.5–30 s, max?: 1–60, error?: template } }` | Repeat a request until `until` (over `result` and `attempt`) holds; returns that result. Fails with code `poll_timeout` otherwise (§6.1). |
 | extract | `{ let, extract: { from, each, fields }, limit? }` | Items from HTML / JSON (§6.3). |
 | if | `{ if: expr, then: Step[], else?: Step[] }` | Branch. |
 | check | `{ check: expr, error: template, code? }` | Fail the tool with a message unless `expr` is truthy. |
@@ -237,18 +238,44 @@ A step without `let` contributes nothing, so bind the value you want to keep.
 request:
   campus: treehole          # OR omit for public HTTP (host must be in `network`)
   url: /chapi/api/v3/hole/list   # absolute, or a path on the campus service's host
-  method: GET               # GET | POST
+  method: GET               # GET | POST (campus requests may also use PUT | DELETE)
   query: { page: '${input.page}' }
   headers: { referer: https://example.pku.edu.cn/ }
   json: { ... }             # OR form: { k: v | [v1, v2] } OR body: "raw" + contentType OR multipart (below)
   followRedirects: true
   timeout: 15s
-as: json                    # json | text | html | response
+as: json                    # json | text | html | response | sse
 ```
 
 - `as: response` binds `{ status, url, headers, text }` (final URL after redirects, response
   headers lower-cased); the other forms bind the parsed body. Non-2xx statuses fail the step
   unless `as: response`.
+- `as: sse` reads a `text/event-stream` to its end (bounded by the request's `timeout` and the
+  tool's `seconds`) and binds `[{ event, id, data }]`; `data` is JSON-parsed when it is JSON.
+  Comments are dropped and at most 5000 events are kept.
+- Campus requests may use `PUT` and `DELETE` besides `GET` and `POST`; public requests stay
+  `GET`/`POST`.
+- The `poll` step repeats a request until `until` holds, for jobs that answer later. `until` sees
+  `result` (the latest response) and `attempt` (0-based). `every` defaults to 2 s (0.5–30 s), `max`
+  to 20 (1–60); it never runs past the tool's deadline, and otherwise fails with code
+  `poll_timeout` and the `error` template.
+
+```yaml
+- let: h
+  poll:
+    request: { campus: xiaobei, url: '/_api/chat/threads/${tid}/history' }
+    until: turnDone(result)
+    every: 2s
+    max: 55
+    error: not done after ${(attempt + 1) * 2} s
+  as: json
+- let: events                # as: sse, e.g. a streamed chat answer
+  request: { campus: zhixue, url: /api/chat, method: POST, json: "{ ... }", timeout: 100s }
+  as: sse
+- request: { campus: xiaobei, url: '/_api/chat/conversations/${cid}', method: DELETE }
+  as: response
+```
+
 - Public requests send the harness user agent, are HTTPS-only, ≤ 2 MB, and only to `network`
   hosts. Campus requests go through `services.campus.request` with the user's session; the
   plugin never sees cookies or tokens.
