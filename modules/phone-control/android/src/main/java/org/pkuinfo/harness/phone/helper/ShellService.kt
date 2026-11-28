@@ -169,6 +169,29 @@ class ShellService(
 
     override fun setRestoreTask(taskId: Int) { restoreTask = taskId }
 
+    /**
+     * 把 [restoreTask] 拿到主屏最前面:Copilot 在用户屏上干活时它被别的盖住了(用户点「完成」后 PKU harness 回到前面、
+     * 或用户切去了别的 App)。只认这一个任务。先用 IActivityTaskManager.moveTaskToFront(shell 有
+     * REORDER_TASKS 和 START_ACTIVITIES_FROM_BACKGROUND),不行再用 setFocusedRootTask。
+     */
+    override fun frontTask(taskId: Int): Boolean {
+        if (taskId < 0 || taskId != restoreTask) return false
+        if (topTaskId(Display.DEFAULT_DISPLAY) == taskId) return true
+        try {
+            taskManager.javaClass.methods.first { it.name == "moveTaskToFront" && it.parameterTypes.size == 5 }
+                .invoke(taskManager, null, ShellContext.SHELL_PACKAGE, taskId, 0, null)
+        } catch (t: Throwable) {
+            Log.w(TAG, "moveTaskToFront unavailable, trying setFocusedRootTask", t)
+            try {
+                taskManager.javaClass.getMethod("setFocusedRootTask", Int::class.java).invoke(taskManager, taskId)
+            } catch (t2: Throwable) {
+                Log.e(TAG, "frontTask failed", t2)
+                return false
+            }
+        }
+        return true
+    }
+
     /** 触摸和返回键能发到这块屏:Mika 自己的屏;或主屏,只在重新加载的那个任务还在主屏最上面时。 */
     private fun canTouch(displayId: Int): Boolean = ownDisplay(displayId) ||
         displayId == Display.DEFAULT_DISPLAY && restoreTask >= 0 && topTaskId(Display.DEFAULT_DISPLAY) == restoreTask

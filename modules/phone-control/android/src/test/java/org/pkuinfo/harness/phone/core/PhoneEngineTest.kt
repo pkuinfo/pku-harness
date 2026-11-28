@@ -58,9 +58,16 @@ class PhoneEngineTest {
         /** The app reloads on its way to the user's screen (a WeChat mini program on Samsung). */
         var reloads = false
         var restoreEnded = 0
+        /** A page that starts over when moved is on top of Copilot's display: the next read moves it to the user's screen. */
+        var startsOver = false
+        var settles = 0
+        var stays = false
+        var left = 0
+        override suspend fun settleOnUserScreen(): Boolean { if (!startsOver) return false; startsOver = false; stays = true; settles++; return true }
         override suspend fun handoff() = reloads
         override suspend fun endRestore() { restoreEnded++ }
-        override suspend fun resume() {}
+        override suspend fun resume() = stays
+        override suspend fun leaveUserScreen() { left++; stays = false }
         override suspend fun close() { closes++ }
         fun engine() = PhoneEngine(this, ActionPolicy { _, target -> effectFor?.invoke(target) ?: effect }, "org.pkuinfo.harness")
     }
@@ -517,7 +524,8 @@ class PhoneEngineTest {
         val engine = device.engine()
         val id = engine.begin(setOf("org.example.notes")).id
         assertTrue(engine.handoff(id))
-        assertTrue(engine.state()!!.restoring)
+        assertTrue(engine.state()!!.onUser)
+        assertFalse(engine.state()!!.handedOver)
         // Copilot taps the app back to its page, on the user's screen.
         val screen = engine.observe(id)
         engine.execute(id, PhoneAction.Tap, screen.snapshotId, "e1", engine.assess(id, screen.snapshotId, "e1"))
@@ -525,9 +533,67 @@ class PhoneEngineTest {
         // The second handoff moves nothing and gives the user control.
         assertFalse(engine.handoff(id))
         assertEquals(1, device.restoreEnded)
-        assertFalse(engine.state()!!.restoring)
+        assertFalse(engine.state()!!.onUser)
         assertTrue(engine.state()!!.handedOver)
         expectFailure(PhoneFailure.HANDOFF) { engine.observe(id) }
+    }
+
+    @Test fun aPageThatStartsOverMovesToTheUsersScreenWhenItOpensAndStaysThere() = runBlocking {
+        val device = FakeDevice()
+        val engine = device.engine()
+        val id = engine.begin(setOf("org.example.notes")).id
+        val before = engine.observe(id)
+        assertFalse(engine.state()!!.onUser)
+        // The mini program opens: the next observation is already of the user's screen.
+        device.startsOver = true
+        val opened = engine.observe(id)
+        assertEquals(1, device.settles)
+        assertTrue(engine.state()!!.onUser)
+        assertFalse(engine.state()!!.handedOver)
+        // Nothing observed on Copilot's display applies any more; nothing to preview either.
+        expectFailure(PhoneFailure.INVALID) { engine.assess(id, before.snapshotId, "e1") }
+        assertNull(engine.preview(id))
+        assertEquals(0, device.previews)
+        // Copilot goes on working there.
+        engine.execute(id, PhoneAction.Tap, opened.snapshotId, "e1", engine.assess(id, opened.snapshotId, "e1"))
+        assertEquals(PhoneAction.Tap, device.performed)
+        // The handoff moves nothing and gives the user control.
+        assertFalse(engine.handoff(id))
+        assertEquals(1, device.restoreEnded)
+        assertTrue(engine.state()!!.handedOver)
+        assertFalse(engine.state()!!.onUser)
+        expectFailure(PhoneFailure.HANDOFF) { engine.observe(id) }
+        // Done: the page stays where it is, read as the user left it, and Copilot may go on there.
+        val left = engine.resume(id)
+        assertNotNull(left)
+        assertFalse(engine.state()!!.handedOver)
+        assertTrue(engine.state()!!.onUser)
+        engine.execute(id, PhoneAction.Tap, left!!.snapshotId, "e1", engine.assess(id, left.snapshotId, "e1"))
+        // Opening an app again goes back to Copilot's own display.
+        engine.execute(id, PhoneAction.Launch("org.example.notes"))
+        assertEquals(1, device.left)
+        assertFalse(engine.state()!!.onUser)
+    }
+
+    @Test fun anActionThatFindsThePageJustMovedAsksForANewObservation() = runBlocking {
+        val device = FakeDevice()
+        val engine = device.engine()
+        val id = engine.begin(setOf("org.example.notes")).id
+        val seen = engine.observe(id)
+        val approval = engine.assess(id, seen.snapshotId, "e1")
+        device.startsOver = true
+        expectFailure(PhoneFailure.STALE) { engine.execute(id, PhoneAction.Tap, seen.snapshotId, "e1", approval) }
+        assertNull(device.performed)
+        assertTrue(engine.state()!!.onUser)
+    }
+
+    @Test fun aHandedBackAppThatDoesNotStayReturnsNoScreen() = runBlocking {
+        val device = FakeDevice()
+        val engine = device.engine()
+        val id = engine.begin(setOf("org.example.notes")).id
+        assertFalse(engine.handoff(id))
+        assertNull(engine.resume(id))
+        assertFalse(engine.state()!!.onUser)
     }
 
     @Test fun handoffRequiresExplicitResumeAndAStoppedIdCannotCloseAReplacement() = runBlocking {

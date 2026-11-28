@@ -123,6 +123,9 @@ interface IPhoneController {
 
     // 交给用户时这个任务在主屏上重新加载了:它在主屏最上面时,允许往主屏发触摸和返回键,好把它点回原来那一页。-1 关掉
     void setRestoreTask(int taskId) = 53;
+    // 把主屏上的这个任务拿到最前面:Copilot 在用户屏上干活的那个任务(setRestoreTask 记下的)被别的盖住了。
+    // 只认 setRestoreTask 记下的那个任务;拿不了返回 false。
+    boolean frontTask(int taskId) = 54;
 
     // 沿用早先定下的销毁事务号;AIDL 要求要么全部方法编号要么都不编号
     void destroy() = 16777114;

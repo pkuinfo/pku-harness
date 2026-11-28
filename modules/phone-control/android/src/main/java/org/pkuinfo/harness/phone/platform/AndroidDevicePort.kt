@@ -29,8 +29,22 @@ private const val DISPLAY_FLAG_ALWAYS_UNLOCKED = 1 shl 9
 /** Long side of the screenshot shown to a vision model (the preview stays at 720). */
 private const val LOOK_MAX_PX = 1000.0
 
-/** Adapts internal Android mechanisms to the Harness session engine's small platform contract. */
-class AndroidDevicePort(private val context: Context, private val onClosed: () -> Unit = {}) : DevicePort {
+/** How long Copilot's hidden panel takes to leave the user's screen before a screenshot of it. */
+private const val PANEL_HIDE_MS = 120L
+
+/** How long a task brought to the front of the user's screen takes to show its windows. */
+private const val FRONT_SETTLE_MS = 700L
+
+/**
+ * Adapts internal Android mechanisms to the Harness session engine's small platform contract.
+ * [onClosed] gets whether Copilot was working on the user's screen when the session closed.
+ * [hidePanel] hides or shows Copilot's floating panel, for a screenshot of the user's screen.
+ */
+class AndroidDevicePort(
+    private val context: Context,
+    private val hidePanel: suspend (Boolean) -> Unit = {},
+    private val onClosed: (onUserScreen: Boolean) -> Unit = {},
+) : DevicePort {
     /**
      * What Android sees change for an app moved from Copilot's display to the user's: an app that
      * doesn't handle one of these is recreated by the move (a WeChat mini program then starts over
@@ -104,6 +118,8 @@ class AndroidDevicePort(private val context: Context, private val onClosed: () -
              */
             override suspend fun isLocked(): Boolean {
                 if (!isMainLocked()) return false
+                // Working on the user's screen: the lock screen is on top of the app.
+                if (screen.onUserScreen) return true
                 val id = display.current?.displayId ?: return false
                 val flags = context.getSystemService(DisplayManager::class.java).getDisplay(id)?.flags ?: return true
                 return flags and DISPLAY_FLAG_ALWAYS_UNLOCKED == 0
@@ -125,6 +141,7 @@ class AndroidDevicePort(private val context: Context, private val onClosed: () -
 
             override suspend fun read(): DeviceFrame {
                 check(!closed) { "Device session closed" }
+                frontOnUserScreen()
                 scope()
                 val snapshot = screen.readForControl()
                 val packages = scope()
@@ -137,7 +154,7 @@ class AndroidDevicePort(private val context: Context, private val onClosed: () -
             }
 
             override suspend fun perform(action: PhoneAction, target: DeviceElement?): DeviceOutcome {
-                if (action !is PhoneAction.Launch) scope()
+                if (action !is PhoneAction.Launch) { frontOnUserScreen(); scope() }
                 check(!isLocked()) { "Unlock the phone to continue" }
                 val snapshotId = latest?.snapshotId
                 // Only registered targets from the engine's fresh read reach these mechanisms.
@@ -180,8 +197,7 @@ class AndroidDevicePort(private val context: Context, private val onClosed: () -
             }
 
             override suspend fun lookImage(): DevicePreview? {
-                if (screen.onUserScreen) return null
-                val frame = display.current?.latestFrameBitmap() ?: return null
+                val frame = (if (screen.onUserScreen) userScreenFrame() else display.current?.latestFrameBitmap()) ?: return null
                 try {
                     // Larger than the preview, with labelled rulers: models place points by reading the grid.
                     val scale = minOf(1.0, LOOK_MAX_PX / maxOf(frame.width, frame.height))
@@ -195,8 +211,89 @@ class AndroidDevicePort(private val context: Context, private val onClosed: () -
                 } finally { frame.recycle() }
             }
 
-            /** The task on the user's screen during a handoff, returned to Copilot's display on resume. */
+            /** The task on the user's screen: handed over, or worked on there by Copilot ([stays]). */
             private var handedTask = -1
+            /**
+             * [handedTask] starts over when it is moved ([StartsOver]): it went to the user's screen
+             * as soon as it opened, Copilot works on it there, and it never comes back to Copilot's display.
+             */
+            private var stays = false
+            /** Tasks already looked at by [settleOnUserScreen]: each is decided once, when it first shows up. */
+            private val settled = HashSet<Int>()
+
+            /** A screenshot of the user's screen without Copilot's panel, for the vision fallback while Copilot works there. */
+            private suspend fun userScreenFrame(): Bitmap? {
+                hidePanel(true)
+                try {
+                    // One frame for the panel to leave the picture.
+                    delay(PANEL_HIDE_MS)
+                    return when (val shot = accessibility().takeMainScreenshot()) {
+                        is ScreenAccessibility.MainShot.Ok -> shot.bitmap
+                        ScreenAccessibility.MainShot.Secure -> throw PhoneException(PhoneFailure.INVALID, "This screen blocks screenshots; use observe and tap its elements")
+                        is ScreenAccessibility.MainShot.Failed -> null
+                    }
+                } finally { hidePanel(false) }
+            }
+
+            /**
+             * On the user's screen Copilot acts on [handedTask] only while it is in front. A page the
+             * app opened in a task of its own is followed; anything else on top (PKU harness after
+             * Done, an app the user switched to) is put behind it again.
+             */
+            private suspend fun frontOnUserScreen() {
+                if (!screen.onUserScreen || handedTask < 0) return
+                val top = runCatching { helper.topTaskId(Display.DEFAULT_DISPLAY) }.getOrDefault(-1)
+                if (top == handedTask) { runCatching { helper.setRestoreTask(handedTask) }; return }
+                val owner = if (top >= 0) runCatching { helper.packageOfTask(top) }.getOrNull() else null
+                if (owner != null && owner in allowed) { runCatching { helper.setRestoreTask(top) }; return }
+                runCatching { helper.setRestoreTask(handedTask) }
+                if (isMainLocked()) return
+                if (runCatching { helper.packageOfTask(handedTask) }.getOrNull() == null)
+                    throw PhoneException(PhoneFailure.INVALID, "The page Copilot was working on, on the user's screen, has been closed. Launch the app again to go on (it opens on Copilot's display, and a mini program starts from its first page).")
+                val fronted = runCatching { helper.frontTask(handedTask) }.getOrDefault(false)
+                android.util.Log.i("CopilotHandoff", "task $handedTask back to the front of the user's screen: $fronted")
+                if (fronted) { latest = null; delay(FRONT_SETTLE_MS) }
+            }
+
+            /** Moves [moving] to the user's screen; true when Android recreated it on the way. */
+            private suspend fun moveToUserScreen(moving: Int): Boolean {
+                logConfigurationGap(display.get().displayId)
+                val movedAt = System.currentTimeMillis()
+                check(helper.moveTask(moving, Display.DEFAULT_DISPLAY)) { "Could not hand the app to the user" }
+                handedTask = moving
+                handedOver = true
+                latest = null
+                delay(HandoffRestart.SETTLE_MS)
+                val log = runCatching { helper.runCommand(HandoffRestart.COMMAND)?.getString("output") }.getOrNull().orEmpty()
+                return HandoffRestart.restarted(log, moving, movedAt).also {
+                    if (it) android.util.Log.i("CopilotHandoff", "task $moving restarted on the user's screen")
+                }
+            }
+
+            override suspend fun settleOnUserScreen(): Boolean {
+                if (closed || handedOver) return false
+                val own = display.current?.displayId ?: return false
+                val top = runCatching { helper.topTaskId(own) }.getOrDefault(-1)
+                if (top < 0 || top in settled) return false
+                if (!StartsOver.whenRecreated(runCatching { helper.topActivity(own) }.getOrNull())) return false
+                val owner = runCatching { helper.packageOfTask(top) }.getOrNull()
+                if (owner == null || owner !in allowed) return false
+                settled += top
+                // The user's screen can't show it now: it stays here and is handed over later, the old way.
+                if (isMainLocked() || !context.getSystemService(android.os.PowerManager::class.java).isInteractive) {
+                    android.util.Log.i("CopilotHandoff", "task $top starts over when moved, but the user's screen is locked or off: it stays on Copilot's display")
+                    return false
+                }
+                val restarted = try { moveToUserScreen(top) } catch (error: IllegalStateException) {
+                    android.util.Log.w("CopilotHandoff", "task $top could not move to the user's screen; it stays on Copilot's display", error)
+                    return false
+                }
+                stays = true
+                runCatching { helper.setRestoreTask(top) }
+                screen.onUserScreen = true
+                android.util.Log.i("CopilotHandoff", "task $top starts over when moved: on the user's screen from now on (restarted on the way: $restarted)")
+                return true
+            }
 
             /**
              * Hands over what is on top of Copilot's display, not only the app it opened: a WeChat mini
@@ -208,16 +305,9 @@ class AndroidDevicePort(private val context: Context, private val onClosed: () -
                 val top = runCatching { helper.topTaskId(display.get().displayId) }.getOrDefault(-1)
                 val topPackage = if (top >= 0) runCatching { helper.packageOfTask(top) }.getOrNull() else null
                 val moving = if (topPackage != null && PhoneScope.policy.current().denial(topPackage) == null) top else task.taskId
-                logConfigurationGap(display.get().displayId)
-                val movedAt = System.currentTimeMillis()
-                check(helper.moveTask(moving, Display.DEFAULT_DISPLAY)) { "Could not hand the app to the user" }
-                handedTask = moving
-                handedOver = true
-                latest = null
-                delay(HandoffRestart.SETTLE_MS)
-                val log = runCatching { helper.runCommand(HandoffRestart.COMMAND)?.getString("output") }.getOrNull().orEmpty()
-                return HandoffRestart.restarted(log, moving, movedAt).also {
-                    if (it) android.util.Log.i("CopilotHandoff", "task $moving restarted on the user's screen")
+                stays = false
+                settled += moving
+                return moveToUserScreen(moving).also {
                     // Copilot taps it back to the page it left, on the user's screen, until endRestore;
                     // the helper takes those taps there only while this task is on top.
                     if (it) runCatching { helper.setRestoreTask(moving) }
@@ -226,25 +316,45 @@ class AndroidDevicePort(private val context: Context, private val onClosed: () -
             }
 
             override suspend fun endRestore() {
+                // The user gets control of it in front, also after something else got on top of it.
+                if (handedTask >= 0 && !isMainLocked()) runCatching { helper.setRestoreTask(handedTask); helper.frontTask(handedTask) }
                 screen.onUserScreen = false
                 latest = null
                 runCatching { helper.setRestoreTask(-1) }
             }
 
-            override suspend fun resume() {
+            override suspend fun resume(): Boolean {
                 val task = checkNotNull(screen.target.value) { "No app is open" }
                 val moving = handedTask.takeIf { it >= 0 } ?: task.taskId
+                if (stays) {
+                    // It would start over on its way back: it stays with the user, and Copilot goes on there.
+                    runCatching { helper.setRestoreTask(moving) }
+                    screen.onUserScreen = true
+                    latest = null
+                    return true
+                }
                 screen.onUserScreen = false
                 runCatching { helper.setRestoreTask(-1) }
                 check(helper.moveTask(moving, display.get().displayId)) { "Could not return the app to Copilot" }
                 handedTask = -1
                 handedOver = false
                 latest = null
+                return false
+            }
+
+            override suspend fun leaveUserScreen() {
+                screen.onUserScreen = false
+                runCatching { helper.setRestoreTask(-1) }
+                handedTask = -1
+                handedOver = false
+                stays = false
+                latest = null
             }
 
             override suspend fun close() {
                 if (closed) return
                 closed = true
+                val onUserScreen = screen.onUserScreen
                 PhoneScope.state = AppAccessState(available = false, revision = PhoneScope.state.revision + 1)
                 withContext(Dispatchers.IO) {
                     runCatching { helper.setRestoreTask(-1) }
@@ -252,7 +362,7 @@ class AndroidDevicePort(private val context: Context, private val onClosed: () -
                     display.current?.let { runCatching { helper.finishDisplay(it.displayId, emptyArray(), emptyArray()) } }
                 }
                 try { withContext(Dispatchers.Main) { display.current?.release() } }
-                finally { onClosed() }
+                finally { onClosed(onUserScreen) }
             }
         }
     }

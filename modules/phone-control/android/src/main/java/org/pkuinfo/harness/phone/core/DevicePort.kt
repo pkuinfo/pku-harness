@@ -26,14 +26,26 @@ interface DeviceSession {
     /** The screenshot a vision model reads for point actions; its pixel size is the coordinate space. */
     suspend fun lookImage(): DevicePreview? = preview()
     /**
+     * A page that starts over when it is moved (a mini program) has come up on Copilot's display:
+     * moves it to the user's screen now, before it holds anything, and reads and actions go there
+     * from then on, so the later handoff moves nothing. True when it just moved.
+     */
+    suspend fun settleOnUserScreen(): Boolean = false
+    /**
      * Puts the app on the user's screen; true when Android recreated it on the way (its page was
      * reset). Then reads and actions go to the user's screen until [endRestore], so Copilot can
      * bring the app back to the page it left.
      */
     suspend fun handoff(): Boolean
-    /** Copilot is done restoring the app on the user's screen: the user has control. */
+    /** Copilot is done acting on the user's screen: the user has control. */
     suspend fun endRestore() {}
-    suspend fun resume()
+    /**
+     * The user is done. Takes the app back to Copilot's display; true when it stays on the user's
+     * screen instead (it would start over on the way back) and Copilot goes on acting there.
+     */
+    suspend fun resume(): Boolean
+    /** Copilot opens an app on its own display again: what is on the user's screen stays there, as the user's. */
+    suspend fun leaveUserScreen() {}
     /** Return owned app tasks appropriately and release display/input resources. Idempotent. */
     suspend fun close()
 }

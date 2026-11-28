@@ -269,3 +269,26 @@ Each task ends with: typecheck + lint pass, and (for UI) a screenshot check on t
 - [ ] Attachments: open/save needs a host file-save ability (names and sizes are shown today);
   attach files when sending.
 - [ ] Live check of the adapter on a device (needs the user's sign-in and SMS code).
+
+## Copilot: mini programs are worked on the user's screen (2026-11-28)
+
+Why a handed-over WeChat mini program came back on its first page: its activity (`AppBrandUI`,
+configChanges `0xfb0`) handles only size, layout, orientation, keyboard and UI-mode changes. A
+phone's own screen differs from Copilot's display in more than that (touchscreen, colour mode),
+so Android recreates the activity on the move and WeChat starts the mini program over. Nothing
+on Copilot's side can make the two displays equal, and tapping the way back loses what the cart
+doesn't keep (the shop, the options).
+
+- [x] A page that starts over when recreated (`StartsOver`: WeChat mini programs) moves to the
+  user's screen the moment it opens (`DeviceSession.settleOnUserScreen`, called before every
+  observation), and Copilot works on it there: reads and taps go to the user's screen, the
+  floating panel says so and lets taps through only for each action. `handoff` then moves
+  nothing, and Done reads the page as the user left it before PKU harness comes to the front
+  (`PhoneEngine.resume` → `awaitHandback().screen`); the page never goes back to Copilot's display.
+- [x] Screenshots (`look`) work there too (accessibility screenshot with the panel hidden), and
+  positions use the real screen size, not the size of Copilot's display.
+- [x] Fallback: when the phone is locked as the mini program opens, it stays on Copilot's display
+  and is handed over the old way (`restore` replay).
+- [ ] Not verifiable on the emulator: the recreation itself on a Samsung (the emulator's displays
+  have the same configuration; tested with a density change instead). Other mini program hosts
+  (Alipay) are not in `StartsOver` yet.

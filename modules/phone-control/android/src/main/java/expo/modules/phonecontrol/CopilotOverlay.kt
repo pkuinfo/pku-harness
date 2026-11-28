@@ -104,8 +104,10 @@ class CopilotOverlay(private val service: ScreenAccessibility, private val sessi
     private var previewShare = prefs.getFloat(PREVIEW_SHARE_KEY, PREVIEW_SHARE_DEFAULT).coerceIn(PREVIEW_SHARE_MIN, PREVIEW_SHARE_MAX)
     private var lastApproval: Int? = null
     private var wasHanded = false
-    /** The app reloaded on the user's screen and Copilot is tapping it back there (no preview, no Done yet). */
+    /** The app is on the user's screen and Copilot acts on it there (no preview, no Done yet). */
     private var restoring = false
+    /** Touches go through the panel to the app under it: one of Copilot's taps on the user's screen is on its way. */
+    private var through = false
     /** A resize drag in progress: the status loop must not rebuild the panel under the finger. */
     private var resizing = false
     fun show(): Boolean {
@@ -123,8 +125,7 @@ class CopilotOverlay(private val service: ScreenAccessibility, private val sessi
                 if (!locked) {
                     val state = PhoneRuntime.readiness(service)
                     val paused = state["paused"] == true
-                    // Restoring: handed over, but Copilot is still tapping the reloaded app back on the user's screen.
-                    passTouches(state["restoring"] == true)
+                    restoring = state["restoring"] == true
                     val handed = state["handedOver"] == true && !restoring
                     val approval = PhoneOverlayBridge.approval?.takeIf { it.sessionId == sessionId }
                     // A new approval opens the panel, so a minimized ball never leaves a task waiting unseen.
@@ -548,17 +549,20 @@ class CopilotOverlay(private val service: ScreenAccessibility, private val sessi
     }
     private fun size(id: Int) = service.resources.getDimensionPixelSize(id)
     /**
-     * Copilot's taps land on the user's screen while it restores: they must reach the app under the
-     * panel, not the panel. Called by the handoff itself too ([PhoneRuntime.takeover]), because its
-     * first tap comes before this loop's next look at the state.
+     * One of Copilot's taps is about to land on the user's screen: it must reach the app under the
+     * panel, not the panel. Off again after the action, so Stop and Pause stay usable while Copilot
+     * works on the user's screen ([PhoneRuntime.throughPanel]).
      */
     fun passTouches(on: Boolean) {
-        if (on == restoring) return
+        if (on == through) return
         params.flags = if (on) params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
             else params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
         if (attached) runCatching { manager.updateViewLayout(root, params) }
-        restoring = on
+        through = on
     }
+
+    /** Out of the picture for a screenshot of the user's screen (the window stays, so nothing jumps). */
+    fun hide(hidden: Boolean) { root.alpha = if (hidden) 0f else 1f }
 
     fun close() {
         if (current === this) current = null

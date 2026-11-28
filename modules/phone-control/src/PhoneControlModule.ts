@@ -1,5 +1,5 @@
 import { NativeModule, requireOptionalNativeModule } from 'expo';
-import type { PhoneApp, PhoneBrightness, PhoneBrightnessChange, PhoneLook, PhoneReadiness, PhoneResult, PhoneOperation, PhonePreview, PhoneTapAssessment } from '@pku-harness/sdk';
+import type { PhoneApp, PhoneBrightness, PhoneBrightnessChange, PhoneLook, PhoneReadiness, PhoneResult, PhoneOperation, PhonePreview, PhoneSnapshot, PhoneTapAssessment } from '@pku-harness/sdk';
 
 type NativeFailure = { nativeError: { code: string; message: string } };
 
@@ -32,7 +32,8 @@ declare class PhoneControlModule extends NativeModule<{ onControlStopped: (event
   /** true: the app reloaded on the user's screen; Copilot restores its page there, then calls handoff again. */
   handoff?(sessionId: string, note: string | null): Promise<boolean | null>;
   /** Resolves when the user hands the session back, it ends, or `timeoutMs` passes. Missing on APKs before 1.0.11. */
-  awaitHandback?(sessionId: string, timeoutMs: number): Promise<{ handedBack: boolean; ended: boolean; timedOut?: boolean }>;
+  /** screen: the app stayed on the user's screen; its screen when the user tapped Done. */
+  awaitHandback?(sessionId: string, timeoutMs: number): Promise<{ handedBack: boolean; ended: boolean; timedOut?: boolean; screen?: PhoneSnapshot }>;
   handback(sessionId: string): Promise<void>;
 }
 

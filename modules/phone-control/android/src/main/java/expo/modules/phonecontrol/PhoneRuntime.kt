@@ -52,8 +52,25 @@ object PhoneRuntime {
     }
 
     private fun engine(context: Context): PhoneEngine = control ?: synchronized(this) {
-        control ?: PhoneEngine(AndroidDevicePort(context.applicationContext) { CopilotService.stop(context) },
-            PhoneActionPolicy(), context.packageName).also { control = it }
+        control ?: PhoneEngine(AndroidDevicePort(context.applicationContext,
+            hidePanel = { hidden -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { CopilotOverlay.current?.hide(hidden) } },
+            onClosed = { onUserScreen ->
+                CopilotService.stop(context)
+                // Copilot was working on the user's screen: the task goes on in the chat, so show it.
+                if (onUserScreen) showHost(context)
+            }), PhoneActionPolicy(), context.packageName).also { control = it }
+    }
+
+    /**
+     * Brings PKU harness to the front. Started by the accessibility service when it is on: it may
+     * open an activity while another app is in front, which the app itself may not.
+     */
+    fun showHost(context: Context) {
+        val starter: Context = ScreenAccessibility.instance.value ?: context
+        runCatching {
+            starter.packageManager.getLaunchIntentForPackage(starter.packageName)
+                ?.let { starter.startActivity(it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }.onFailure { Log.w(TAG, "could not bring PKU harness to the front", it) }
     }
 
     fun pause(id: String, paused: Boolean) { control?.pause(id, paused) }
@@ -98,8 +115,8 @@ object PhoneRuntime {
             "sessionId" to session?.id,
             "packages" to (session?.packages?.toList() ?: emptyList<String>()),
             "handedOver" to (session?.handedOver == true),
-            // Handed over, but Copilot is still tapping the reloaded app back on the user's screen.
-            "restoring" to (session?.restoring == true),
+            // The app is on the user's screen and Copilot acts on it there (the user has no control yet).
+            "restoring" to (session?.onUser == true),
             "paused" to (session?.paused == true),
         )
     }
@@ -290,10 +307,25 @@ object PhoneRuntime {
         }?.also {
             check(args["authorizedEffect"] == it.effect.name.lowercase()) { "The action no longer matches its approved permission" }
         }
-        val result = engine.execute(id, action, snapshotId, ref, approval)
+        val result = throughPanel(id) { engine.execute(id, action, snapshotId, ref, approval) }
         return mapOf("ok" to result.outcome.ok, "hint" to result.outcome.message,
             "changed" to result.outcome.changed, "verification" to result.outcome.verification,
             "screen" to wire(result.observation))
+    }
+
+    /**
+     * Copilot's taps on the user's screen must reach the app under the floating panel, not the
+     * panel: it lets touches through for the action, and takes them again afterwards so its Stop
+     * and Pause buttons work while Copilot works there.
+     */
+    private suspend fun <T> throughPanel(id: String, block: suspend () -> T): T {
+        if (control?.state()?.takeIf { it.id == id }?.onUser != true) return block()
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { CopilotOverlay.current?.passTouches(true) }
+        kotlinx.coroutines.delay(PANEL_SETTLE_MS)
+        try { return block() }
+        finally {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable + kotlinx.coroutines.Dispatchers.Main) { CopilotOverlay.current?.passTouches(false) }
+        }
     }
 
     suspend fun readBrightness(context: Context, id: String): Map<String, Any?> = trackOperation(id, "readBrightness") {
@@ -329,17 +361,20 @@ object PhoneRuntime {
      * its page there, and a second call gives the user control (PhoneEngine.handoff).
      */
     suspend fun takeover(context: Context, id: String, note: String? = null): Boolean {
+        leftScreen = null
         val restarted = engine(context).handoff(id)
         handoffNote = note?.trim()?.take(200)?.ifEmpty { null }
-        if (restarted) {
-            // The restore's first tap may come right away, where the panel sits: let touches through first.
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { CopilotOverlay.current?.passTouches(true) }
-            kotlinx.coroutines.delay(PANEL_SETTLE_MS)
-        }
         return restarted
     }
+
+    /**
+     * The screen the user left when they tapped Done, for an app that stays on the user's screen
+     * (PhoneEngine.resume): PKU harness is in front by the time the agent reads it.
+     */
+    @Volatile private var leftScreen: Map<String, Any?>? = null
+
     suspend fun handback(context: Context, id: String) {
-        engine(context).resume(id)
+        leftScreen = engine(context).resume(id)?.let(::wire)
         handoffNote = null
     }
 
@@ -351,7 +386,10 @@ object PhoneRuntime {
         val deadline = System.currentTimeMillis() + timeoutMs.coerceIn(0, 30 * 60_000L)
         while (true) {
             val state = control?.state()?.takeIf { it.id == id } ?: return mapOf("handedBack" to false, "ended" to true)
-            if (!state.handedOver) return mapOf("handedBack" to true, "ended" to false)
+            if (!state.handedOver) return buildMap {
+                put("handedBack", true); put("ended", false)
+                leftScreen?.takeIf { it["sessionId"] == id }?.let { put("screen", it) }
+            }
             if (System.currentTimeMillis() >= deadline) return mapOf("handedBack" to false, "ended" to false, "timedOut" to true)
             kotlinx.coroutines.delay(400)
         }
@@ -365,6 +403,8 @@ object PhoneRuntime {
 
     private fun wire(snapshot: PhoneObservation): Map<String, Any?> = mapOf(
         "sessionId" to snapshot.sessionId, "snapshotId" to snapshot.snapshotId,
+        // The app is on the user's screen and Copilot acts on it there; a later handoff moves nothing.
+        "onUserScreen" to (control?.state()?.takeIf { it.id == snapshot.sessionId }?.onUser == true),
         "packageName" to snapshot.packageName, "width" to snapshot.width, "height" to snapshot.height,
         "protected" to snapshot.protected, "changedDuringRead" to snapshot.unstable, "handoff" to snapshot.needsUser,
         // Every screen goes to the model: only the fields that say something (a false flag, an empty

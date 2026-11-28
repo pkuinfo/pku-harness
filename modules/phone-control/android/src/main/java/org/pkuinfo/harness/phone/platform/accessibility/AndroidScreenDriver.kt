@@ -134,8 +134,13 @@ class AndroidScreenDriver(
     private val displayId get() = if (onUserScreen) Display.DEFAULT_DISPLAY else display.current?.displayId ?: -1
     /** 屏已经建好(不等于打开过 App)。 */
     private val hasDisplay get() = display.current != null
-    private val screenWidth get() = display.current?.width ?: display.width
-    private val screenHeight get() = display.current?.height ?: display.height
+    /**
+     * 用户屏的整块大小(含状态栏、导航栏):在用户屏上干活时,读到的位置和发出的点按都按它算。虚拟屏是按 App 可用的大小建的,
+     * 有三键导航栏的手机上比用户屏矮一截,不能拿来换算用户屏上的坐标。
+     */
+    private val userBounds get() = a11y.getSystemService(android.view.WindowManager::class.java).maximumWindowMetrics.bounds
+    private val screenWidth get() = if (onUserScreen) userBounds.width() else display.current?.width ?: display.width
+    private val screenHeight get() = if (onUserScreen) userBounds.height() else display.current?.height ?: display.height
     private val ids = NodeIds()
 
     /** 最近一次 launch_app 成功打开的包,用于判断是否被切走。 */

@@ -22,13 +22,15 @@ class PhoneEngine(private val device: DevicePort, private val policy: ActionPoli
     private class Session(val id: String, @Volatile var packages: Set<String>, val device: DeviceSession) {
         val stopped = AtomicBoolean(false)
         val stop = CompletableDeferred<Unit>()
+        /** The user has control of the app, on their screen. */
         @Volatile var handedOver = false
         /**
-         * Handed over, but the app reloaded on its way to the user's screen: Copilot may still act,
-         * on the user's screen, to bring it back to the page it left; the next handoff gives the
-         * user control.
+         * The app is on the user's screen and Copilot acts on it there: a page that starts over
+         * when it is moved (a mini program, moved there as soon as it opened), or one that reloaded
+         * on its way to the user and is being brought back to the page it left. The next handoff
+         * moves nothing and gives the user control.
          */
-        @Volatile var restoring = false
+        @Volatile var onUser = false
         @Volatile var pauseGate: CompletableDeferred<Unit>? = null
         /**
          * The last few published observations, oldest first: a ref from any of them still resolves,
@@ -47,7 +49,7 @@ class PhoneEngine(private val device: DevicePort, private val policy: ActionPoli
     private class Shot(val snapshotId: String, val width: Int, val height: Int)
 
     fun state(): PhoneSessionState? = current?.takeUnless { it.stopped.get() }?.let {
-        PhoneSessionState(it.id, it.packages.toSet(), it.handedOver, it.pauseGate != null, it.restoring)
+        PhoneSessionState(it.id, it.packages.toSet(), it.handedOver, it.pauseGate != null, it.onUser)
     }
 
     suspend fun begin(packages: Set<String>): PhoneSessionState = mutex.withLock {
@@ -138,12 +140,14 @@ class PhoneEngine(private val device: DevicePort, private val policy: ActionPoli
     /** The approval for a point action, judged on the current screen (see [ActionPolicy.assessPoint]). */
     suspend fun assessPoint(id: String, snapshotId: String, x: Int, y: Int): PhoneAssessment = mutex.withLock {
         val session = active(id)
+        if (settle(session)) fail(PhoneFailure.STALE, MOVED_TO_USER)
         val (frame, at) = freshPoint(session, snapshotId, x, y)
         pointAssessment(frame, snapshotId, x, y, at)
     }
 
     suspend fun assess(id: String, snapshotId: String, ref: String, submit: Boolean = false): PhoneAssessment = mutex.withLock {
         val session = active(id)
+        if (settle(session)) fail(PhoneFailure.STALE, MOVED_TO_USER)
         val (frame, observation, inPlace, lost) = fresh(session, snapshotId, ref)
         val reviewed = target(observation, ref)
         if (lost != null) {
@@ -177,6 +181,7 @@ class PhoneEngine(private val device: DevicePort, private val policy: ActionPoli
                 if (session.pauseGate != null) return@withLock null
                 var element: DeviceElement? = null
                 var dispatch: PhoneAction = action
+                if (action !is PhoneAction.Launch && settle(session)) fail(PhoneFailure.STALE, MOVED_TO_USER)
                 if (action is PhoneAction.Point) {
                     if (ref != null) fail(PhoneFailure.INVALID, "A point action takes coordinates, not an element")
                     if (action is PhoneAction.TypeAt && action.text.length > 10_000) fail(PhoneFailure.INVALID, "Text exceeds the input limit")
@@ -189,6 +194,8 @@ class PhoneEngine(private val device: DevicePort, private val policy: ActionPoli
                 } else if (action is PhoneAction.Launch) {
                     if (action.packageName !in session.packages) fail(PhoneFailure.APP_SCOPE, "This app was not selected")
                     if (session.handedOver) fail(PhoneFailure.HANDOFF, "The user has control")
+                    // Back to Copilot's own display; what it worked on stays on the user's screen.
+                    if (session.onUser) { session.device.leaveUserScreen(); session.onUser = false; session.invalidate() }
                     if (session.device.isLocked()) fail(PhoneFailure.LOCKED, "Unlock the phone to continue")
                 } else {
                     // A whole-screen scroll or back acts on whatever is showing (still in scope, not
@@ -314,7 +321,8 @@ class PhoneEngine(private val device: DevicePort, private val policy: ActionPoli
 
     suspend fun preview(id: String): DevicePreview? = mutex.withLock {
         val session = active(id)
-        if (session.handedOver || session.device.isLocked()) return@withLock null
+        // On the user's screen there is nothing to preview: the user sees the app itself.
+        if (session.handedOver || session.onUser || session.device.isLocked()) return@withLock null
         val before = checkedFrame(session)
         if (before.protected) return@withLock null
         val image = session.device.preview()
@@ -325,32 +333,42 @@ class PhoneEngine(private val device: DevicePort, private val policy: ActionPoli
     }
 
     /**
-     * True when the app was recreated on its way to the user's screen (see [DeviceSession.handoff]):
-     * the session is then restoring, and actions go on there until the next handoff, which gives
-     * the user control without moving anything.
+     * Gives the user control. An app Copilot already works on, on the user's screen, moves nothing.
+     * True when the app was recreated on its way there instead (see [DeviceSession.handoff]): the
+     * user has no control yet, Copilot goes on acting there to bring it back to its page, and the
+     * next handoff gives the user control.
      */
     suspend fun handoff(id: String): Boolean = mutex.withLock {
         val session = active(id)
-        if (session.handedOver) {
-            if (session.restoring) { session.restoring = false; session.invalidate(); session.device.endRestore() }
+        if (session.handedOver) return@withLock false
+        session.invalidate()
+        if (session.onUser) {
+            session.onUser = false
+            session.handedOver = true
+            session.device.endRestore()
             return@withLock false
         }
-        session.invalidate()
         val restarted = session.device.handoff()
-        session.handedOver = true
-        session.restoring = restarted
+        session.handedOver = !restarted
+        session.onUser = restarted
         restarted
     }
 
-    suspend fun resume(id: String) = mutex.withLock {
+    /**
+     * The user is done with their step. An app that stays on the user's screen (it would start
+     * over on its way back) is read right away, while it is still in front, and that screen is
+     * returned: the host brings itself to the front next. Null when the app went back to Copilot's
+     * display, or when nothing was handed over.
+     */
+    suspend fun resume(id: String): PhoneObservation? = mutex.withLock {
         val session = active(id)
         if (session.device.isMainLocked()) fail(PhoneFailure.LOCKED, "Unlock the phone to resume")
-        if (session.handedOver) {
-            session.device.resume()
-            session.handedOver = false
-            session.restoring = false
-            session.invalidate()
-        }
+        if (!session.handedOver) return@withLock null
+        val stays = session.device.resume()
+        session.handedOver = false
+        session.onUser = stays
+        session.invalidate()
+        if (stays) runCatching { publish(session) }.getOrNull() else null
     }
 
     /** Invalidate immediately, even while an operation owns the mutex. */
@@ -369,9 +387,22 @@ class PhoneEngine(private val device: DevicePort, private val policy: ActionPoli
         }
     }
 
+    /**
+     * A page that would start over if it were handed to the user later goes to the user's screen
+     * now, and Copilot works on it there (see [DeviceSession.settleOnUserScreen]). True when it
+     * just moved: nothing observed before it applies any more.
+     */
+    private suspend fun settle(session: Session): Boolean {
+        if (session.handedOver || session.onUser) return false
+        if (!session.device.settleOnUserScreen()) return false
+        session.onUser = true
+        session.invalidate()
+        return true
+    }
+
     private suspend fun checkedFrame(session: Session): DeviceFrame {
         live(session)
-        if (session.handedOver && !session.restoring) fail(PhoneFailure.HANDOFF, "The user has control")
+        if (session.handedOver) fail(PhoneFailure.HANDOFF, "The user has control")
         if (session.device.isLocked()) fail(PhoneFailure.LOCKED, "Unlock the phone to continue")
         val frame = session.device.read()
         live(session)
@@ -384,6 +415,8 @@ class PhoneEngine(private val device: DevicePort, private val policy: ActionPoli
     }
 
     private suspend fun publish(session: Session): PhoneObservation {
+        live(session)
+        settle(session)
         val frame = checkedFrame(session)
         val observation = PhoneObservation(session.id, "${session.id}:${++session.sequence}", frame.packageName,
             frame.width, frame.height, frame.protected, frame.unstable,
@@ -561,6 +594,7 @@ class PhoneEngine(private val device: DevicePort, private val policy: ActionPoli
         const val HISTORY = 4
         /** Minimum IoU for a control whose text changed to count as the reviewed one in place. */
         const val IN_PLACE_IOU = 0.8
+        const val MOVED_TO_USER = "The page moved to the user's screen (it would start over if it moved later, so it went before anything was chosen) and Copilot goes on working there; observe again and continue on that screen"
         const val STALE_TARGET = "The target changed or is gone; observe again and choose it from the new screen (this ref will not work again)"
     }
 }
