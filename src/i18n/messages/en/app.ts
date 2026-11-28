@@ -335,6 +335,10 @@ export const app: Messages['app'] = {
       cwfw: 'Finance portal',
       elective: 'Course selection',
       portal: 'Portal',
+      rec: 'Fanxiaobei',
+      xiaobei: 'XiaoBei',
+      zhixue: 'XiaoBei Learning',
+      epe: 'Sports venues',
     },
     errors: {
       notSignedIn: 'You’re not signed in to your campus account (Settings → Campus account).',

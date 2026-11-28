@@ -337,6 +337,10 @@ export const app = {
       cwfw: '财务门户',
       elective: '选课网',
       portal: '门户',
+      rec: '饭小北',
+      xiaobei: '小北',
+      zhixue: '小北智学',
+      epe: '智慧场馆',
     },
     errors: {
       notSignedIn: '还没有登录校园账号（设置 → 校园账号）',

@@ -6,5 +6,8 @@ import './bdkj';
 import './cwfw';
 import './cwpay';
 import './elective';
+import './epe';
+import './langbase';
 import './library';
 import './mail';
+import './zhixue';
