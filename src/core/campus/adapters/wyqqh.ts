@@ -2,7 +2,7 @@ import { registerCampusService, serviceName } from '../account';
 import { APP_HEADERS, campusFetch, resetSession, type CampusResponse, type RequestOptions } from '../http';
 
 import { portalHandoff } from './portal-handoff';
-import { stripHandoff, WYQQH_BASE, wyqqhSessionLost, wyqqhUrl } from './wyqqh-session';
+import { stripHandoff, wyqqhSessionLost, wyqqhUrl } from './wyqqh-session';
 
 import { t } from '@/i18n';
 
