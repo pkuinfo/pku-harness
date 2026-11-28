@@ -34,13 +34,16 @@ function Card({ req }: { req: VerificationRequest }) {
   const insets = useSafeAreaInsets();
   const [code, setCode] = useState('');
   const [sentTo, setSentTo] = useState(req.sentTo);
-  const [wait, setWait] = useState(req.resend ? 60 : 0);
+  // `sendFirst`: nothing has gone out yet; the code field only appears after the user taps send.
+  const [sent, setSent] = useState(!req.sendFirst);
+  const [sending, setSending] = useState(false);
+  const [wait, setWait] = useState(req.resend && !req.sendFirst ? 60 : 0);
   const [error, setError] = useState<string | null>(null);
   // SMS codes: Android asks the user to allow reading the one incoming message, then the code
   // fills in and is submitted — the app takes over the code with that single tap.
   const [autofilled, setAutofilled] = useState(false);
   useEffect(() => {
-    if (req.mode !== 'sms' || !smsAutofillAvailable) return;
+    if (req.mode !== 'sms' || !smsAutofillAvailable || !sent) return;
     let live = true;
     void awaitSmsCode().then((found) => {
       if (!live || !found) return;
@@ -53,7 +56,7 @@ function Card({ req }: { req: VerificationRequest }) {
       live = false;
       cancelSmsWait();
     };
-  }, [req.id, req.mode]);
+  }, [req.id, req.mode, sent]);
   // Android Back cancels the prompt, rather than moving the screen underneath it.
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -75,12 +78,16 @@ function Card({ req }: { req: VerificationRequest }) {
   const resend = async () => {
     if (!req.resend) return;
     setError(null);
+    setSending(true);
     try {
       setSentTo((await req.resend()) ?? sentTo);
+      setSent(true);
       setWait(60);
       haptics.tap();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSending(false);
     }
   };
 
@@ -107,10 +114,23 @@ function Card({ req }: { req: VerificationRequest }) {
           </View>
         </View>
         <Text variant="callout" tone="muted">
-          {req.mode === 'otp' ? t('chat.verification.otpHint') : sentTo ? t('chat.verification.sentTo', { to: sentTo }) : t('chat.verification.sentToPhone')}
+          {!sent ? (sentTo ? t('chat.verification.sendHintTo', { to: sentTo }) : t('chat.verification.sendHint')) : req.mode === 'otp' ? t('chat.verification.otpHint') : sentTo ? t('chat.verification.sentTo', { to: sentTo }) : t('chat.verification.sentToPhone')}
         </Text>
-        <Field value={code} onChangeText={setCode} keyboardType="number-pad" placeholder={t(req.mode === 'otp' ? 'chat.verification.otpPlaceholder' : 'chat.verification.codePlaceholder')} autoFocus textContentType="oneTimeCode" autoComplete="sms-otp" error={error ?? undefined} />
-        {req.mode === 'sms' && smsAutofillAvailable ? (
+        {!sent ? (
+          <>
+            {error ? (
+              <Text variant="caption" tone="down">
+                {error}
+              </Text>
+            ) : null}
+            <View className="flex-row gap-2">
+              <Button title={t('core.common.cancel')} variant="secondary" onPress={() => verification.answer(req.id, null)} className="flex-1" />
+              <Button title={t('chat.verification.send')} loading={sending} disabled={sending} onPress={() => void resend()} className="flex-2" />
+            </View>
+          </>
+        ) : null}
+        {sent ? <Field value={code} onChangeText={setCode} keyboardType="number-pad" placeholder={t(req.mode === 'otp' ? 'chat.verification.otpPlaceholder' : 'chat.verification.codePlaceholder')} autoFocus textContentType="oneTimeCode" autoComplete="sms-otp" error={error ?? undefined} /> : null}
+        {sent && req.mode === 'sms' && smsAutofillAvailable ? (
           <View className="flex-row items-center gap-1.5">
             <Icon name={autofilled ? 'check' : 'sparkles'} size={13} color={autofilled ? c.up : c.textMuted} />
             <Text variant="caption" tone={autofilled ? 'up' : 'muted'} className="flex-1">
@@ -118,9 +138,10 @@ function Card({ req }: { req: VerificationRequest }) {
             </Text>
           </View>
         ) : null}
-        {req.resend ? (
+        {sent && req.resend ? (
           <Button title={wait > 0 ? t('chat.verification.resendIn', { count: wait }) : t('chat.verification.resend')} size="sm" variant="ghost" disabled={wait > 0} onPress={() => void resend()} className="self-start" />
         ) : null}
+        {sent ? (
         <View className="flex-row gap-2">
           <Button title={t('core.common.cancel')} variant="secondary" onPress={() => verification.answer(req.id, null)} className="flex-1" />
           <Button
@@ -133,6 +154,7 @@ function Card({ req }: { req: VerificationRequest }) {
             className="flex-2"
           />
         </View>
+        ) : null}
       </Animated.View>
       </Animated.View>
     </View>

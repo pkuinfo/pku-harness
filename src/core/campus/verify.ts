@@ -15,8 +15,13 @@ export type VerificationRequest = {
   sentTo?: string;
   /** Which service is signing in, for the prompt. */
   service: string;
-  /** Resend the SMS/email code (not for OTP). */
+  /** Send (or resend) the SMS/email code (not for OTP). */
   resend?: () => Promise<string | undefined>;
+  /**
+   * Nothing has been sent yet: the prompt shows a send button and `resend` runs only when the user
+   * taps it. Used where a message costs the user something and must never go out on its own.
+   */
+  sendFirst?: boolean;
 };
 
 let queue: VerificationRequest[] = [];

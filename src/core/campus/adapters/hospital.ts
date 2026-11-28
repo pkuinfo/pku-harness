@@ -48,8 +48,9 @@ import { t } from '@/i18n';
  * Reports: portal hand-off (appId healthRecord) → GET /hospital/portalSSOLogin.do?moduleID&token
  *   → JSESSIONID. Before the first report call of a session we pass the page's second factor
  *   (isMobileAuthen / checkCode): the harness's own 手机令牌 code (otp.ts), else the user types it
- *   (or an SMS code when no 手机令牌 is bound) in the app's verification prompt. Codes are never
- *   stored. downloadFile.do never returns bytes to a plugin: the PDF opens in the phone's viewer
+ *   (or an SMS code when no 手机令牌 is bound) in the app's verification prompt. The SMS is only
+ *   sent when the user taps the prompt's send button (never automatically, also not after a
+ *   dropped session). Codes are never stored. downloadFile.do never returns bytes to a plugin: the PDF opens in the phone's viewer
  *   (hospital-pdf.ts) and the plugin gets { success, opened }.
  */
 
@@ -172,14 +173,15 @@ async function passGate() {
     if (!r.success) throw new Error(r.errMsg ?? t('app.campus.errors.cancelled'));
     return;
   }
-  // No 手机令牌 bound: the page sends the SMS itself (sendSMS() on load), then asks for it.
+  // No 手机令牌 bound: the official page sends the SMS on load, but we never do. The prompt asks
+  // first and `send` runs only when the user taps its send button, every time the gate is passed
+  // (so a dropped session after a used code asks again instead of texting again).
   const send = async () => {
     const r = parseResult((await hospitalFetch(REPORTS, { url: `${ACCOUNT}/sendSMSCode.do`, method: 'POST', headers: json })).body);
     if (!r.success) throw new Error(r.errMsg ?? t('app.campus.errors.sendCodeFailed'));
     return gate.mobileMask ?? undefined;
   };
-  const sentTo = await send();
-  const code = await askVerification({ mode: 'sms', sentTo, service, resend: send });
+  const code = await askVerification({ mode: 'sms', sentTo: gate.mobileMask ?? undefined, service, resend: send, sendFirst: true });
   if (!code) throw new Error(t('app.campus.errors.cancelled'));
   const r = await redeem('sms', code);
   if (!r.success) throw new Error(r.errMsg ?? t('app.campus.errors.cancelled'));
