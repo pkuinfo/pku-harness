@@ -67,6 +67,15 @@ object ScreenDiagnosis {
         return PAYMENT.firstOrNull { it in text }
     }
 
+    /** 只在收银台、验密面板上出现的字样:有它,这一屏的每一下都是付款的一部分。 */
+    private val CASHIER = listOf("支付密码", "输入密码支付", "payment password")
+
+    /** 屏上文字里第一个收银台字样(支付密码一类);订单页上的「确认支付」按钮不算,没有为 null。 */
+    fun cashierText(texts: List<String>): String? {
+        val text = Hant.fold(texts.joinToString("\n")).lowercase()
+        return CASHIER.firstOrNull { it in text }
+    }
+
     fun classify(f: ScreenFacts): ScreenCheck {
         val text = Hant.fold(f.texts.joinToString("\n")).lowercase()
         fun hit(words: List<String>) = words.firstOrNull { it in text }

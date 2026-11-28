@@ -302,6 +302,8 @@ doesn't keep (the shop, the options).
     purchase), and a tap on a text pressed a random point of the list. A clickable element over
     `CONTAINER_AREA` (a tenth of the screen) is a container: the tap is judged by, and lands on,
     the element at the point.
-- [ ] A shop's pop-up on the order page (蜜雪冰城's 加购 sheet) stays for the user to close: with
-  确认支付 on the screen every tap is the user's. Other mini program hosts (Alipay) are not in
-  `StartsOver` yet.
+- [x] A shop's pop-up on the order page (蜜雪冰城's 加购 sheet, its ✕ has no element) is closed by
+  Copilot: an order page's 确认支付 button or 余额账户 row no longer locks the whole screen (only
+  cashier wording does: 支付密码, 支付方式, 收银台…), and a point with only containers under it is
+  judged by its row. The pay button itself stays the user's.
+- [ ] Other mini program hosts (Alipay) are not in `StartsOver` yet.

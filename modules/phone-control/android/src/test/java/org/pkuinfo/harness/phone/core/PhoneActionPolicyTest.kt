@@ -6,7 +6,7 @@ import org.pkuinfo.harness.phone.policy.PhoneActionPolicy
 
 class PhoneActionPolicyTest {
     private val policy = PhoneActionPolicy()
-    private fun button(text: String, resource: String? = null) = DeviceElement("@e1", "button", text, listOf(100, 700, 900, 900), resource, clickable = true)
+    private fun button(text: String, resource: String? = null) = DeviceElement("@e1", "button", text, listOf(100, 700, 900, 800), resource, clickable = true)
     private fun frame(vararg elements: DeviceElement) = DeviceFrame("org.example.app", setOf("org.example.app"), 1080, 2400, elements.toList(), "window")
 
     @Test fun sendingInEitherSupportedLanguageUsesThePublicPermission() {
@@ -65,7 +65,7 @@ class PhoneActionPolicyTest {
     }
 
     @Test fun aPointIsJudgedLikeATapOnTheElementUnderItAndIsAtLeastWrite() {
-        // button() spans 0–999 bounds [100, 700, 900, 900] of 1080x2400: (540, 1900) is inside.
+        // button() spans 0–999 bounds [100, 700, 900, 800] of 1080x2400: (540, 1900) is inside.
         assertEquals(PhoneEffect.PUBLIC, policy.assessPoint(frame(button("发送")), 540, 1900))
         assertEquals(PhoneEffect.WRITE, policy.assessPoint(frame(button("发送")), 540, 100))
         assertEquals(PhoneEffect.WRITE, policy.assessPoint(frame(), 540, 1200))
@@ -108,5 +108,25 @@ class PhoneActionPolicyTest {
         val f = frame(pay, label)
         assertEquals(PhoneEffect.MONEY, policy.assess(f, pay))
         assertEquals(PhoneEffect.MONEY, policy.assessPoint(f, 100, 2250))
+    }
+
+    @Test fun aShopPopUpOnTheOrderPageCanBeClosedButPayStaysTheUsers() {
+        // 蜜雪冰城's 订单结算 as WeChat reports it (Galaxy, 1080x2340), with its 加购 pop-up open:
+        // the pop-up's ✕ has no element, 余额账户 and 确认支付 sit at the bottom.
+        fun t(key: String, text: String, vararg b: Int, clickable: Boolean = false) = DeviceElement(key, if (clickable) "Button" else "TextView", text, b.toList(), clickable = clickable)
+        val page = DeviceFrame("com.tencent.mm", setOf("com.tencent.mm"), 1080, 2340, listOf(
+            t("@e1", "订单结算 中关村5-No.61900040 黑糖珍珠奶茶 ¥ 9 实付￥9 确认支付", 0, 0, 999, 980, clickable = true),
+            t("@e11", "黑糖珍珠奶茶", 244, 301, 453, 323), t("@e12", "¥ 9", 897, 301, 939, 323),
+            t("@e23", "共 1 件，合计￥9", 61, 561, 939, 598),
+            t("@e46", "余额账户", 133, 942, 622, 964), t("@e47", "门店暂不支持余额抵扣", 619, 942, 939, 964),
+            t("@e48", "实付￥9", 42, 930, 167, 953), t("@e49", "确认支付", 639, 915, 958, 969, clickable = true),
+            t("@e50", "现磨咖啡加购 确认加购", 0, 181, 999, 747, clickable = true),
+            t("@e63", "¥6.3¥7", 378, 551, 789, 582), t("@e69", "确认加购", 106, 677, 894, 732),
+        ), "window")
+        assertEquals(PhoneEffect.WRITE, policy.assessPoint(page, 540, 1824))  // the pop-up's ✕
+        assertEquals(PhoneEffect.MONEY, policy.assessPoint(page, 860, 2200))  // 确认支付
+        assertEquals(PhoneEffect.MONEY, policy.assessPoint(page, 1070, 2200)) // beside it, no element: its row
+        val pay = page.elements.single { it.key == "@e49" }
+        assertEquals(PhoneEffect.MONEY, policy.assess(page, pay))
     }
 }

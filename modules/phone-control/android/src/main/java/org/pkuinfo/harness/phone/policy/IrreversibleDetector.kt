@@ -288,11 +288,12 @@ object IrreversibleDetector {
     }
 
     /**
-     * 这一屏是付款页或付款面板:有确认支付、支付密码一类字样,或有金额且像付款面板
-     * (商品页、规格面板不算)。返回命中的依据;不是为 null。
+     * 这一屏是收银台或付款面板:有支付密码一类字样,或有金额且像付款面板(商品页、规格面板不算)。
+     * 订单页上只有一个「确认支付」按钮不算:按钮本身按名字拦,页面上别的(关掉店家的加购弹窗、选自提、
+     * 写备注)Copilot 照常做。返回命中的依据;不是为 null。
      */
     fun paymentPage(s: ScreenSnapshot): String? {
-        ScreenDiagnosis.paymentText(s.elements.map { it.name })?.let { return it }
+        ScreenDiagnosis.cashierText(s.elements.map { it.name })?.let { return it }
         val shown = s.elements.filter { !it.editable && !it.hint }
         val amount = shown.any { e -> TOTAL_LABELS.any { it in Hant.fold(e.name) } || AMOUNT.containsMatchIn(rowText(e, shown)) }
         return if (amount && paySheet(shown, named = true)) "payment sheet with an amount" else null
@@ -396,6 +397,8 @@ object IrreversibleDetector {
      * 有金额的这一屏像不像付款面板:付款方式、收银台、验密一类字样,或任意长度的一段里有支付/付款
      * (先去掉「支持花呗付款」「货到付款」一类介绍);页面上有立即购买、加入购物车时不按这些判。
      * 余额、密码、指纹、零钱只在下半屏、且下半屏有确认/支付一类按钮时才算。
+     * [named]:判整屏是不是收银台(整屏锁住),只认付款方式、收银台一类明说的字样;订单页上的
+     * 「确认支付」按钮、「余额账户」一行不算(按钮自己按名字拦)。
      */
     private fun paySheet(shown: List<UiElement>, named: Boolean = false): Boolean {
         if (shown.any { e -> ORDER_CONTEXT.any { it in Hant.fold(e.name).filterNot(Char::isWhitespace) } }) return false
@@ -408,7 +411,7 @@ object IrreversibleDetector {
             val t = Hant.fold(e.name).filterNot(Char::isWhitespace).replace(PAYMENT_ADS, "")
             PAY_SHEET_WORDS.any { it in t } ||
                 (!named && (PAY_SHEET_ENGLISH.containsMatchIn(e.name) || listOf("支付", "付款").any { w -> occurrences(t, w).any { actionAt(t, w, it) } })) ||
-                (bottomButton && top(e) >= BOTTOM_REGION && WEAK_PAY_SHEET_WORDS.any { it in t })
+                (!named && bottomButton && top(e) >= BOTTOM_REGION && WEAK_PAY_SHEET_WORDS.any { it in t })
         }
     }
 
