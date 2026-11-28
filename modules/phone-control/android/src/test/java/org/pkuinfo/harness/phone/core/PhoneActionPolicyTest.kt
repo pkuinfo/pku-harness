@@ -70,4 +70,43 @@ class PhoneActionPolicyTest {
         assertEquals(PhoneEffect.WRITE, policy.assessPoint(frame(button("发送")), 540, 100))
         assertEquals(PhoneEffect.WRITE, policy.assessPoint(frame(), 540, 1200))
     }
+
+    @Test fun aChatListWithAPaymentReceiptIsNotAPaymentSheet() {
+        // WeChat's chat list right after paying (seen on a Galaxy, English and Chinese UI): the
+        // 微信支付 account's row and its "¥18.90 paid" preview blocked every tap in WeChat.
+        for ((name, preview) in listOf("Weixin Pay" to "¥18.90 paid", "微信支付" to "已支付¥18.90")) {
+            val row = DeviceElement("@e2", "text", name, listOf(190, 860, 900, 890))
+            val paid = DeviceElement("@e3", "text", preview, listOf(190, 890, 900, 915))
+            val search = button("Search")
+            assertEquals(name, PhoneEffect.WRITE, policy.assess(frame(search, row, paid), search))
+            assertEquals(name, PhoneEffect.WRITE, policy.assessPoint(frame(search, row, paid), 540, 100))
+        }
+    }
+
+    @Test fun aPointInAMiniProgramMenuIsJudgedByWhatIsAtThePoint() {
+        // 蜜雪冰城's menu as WeChat reports it (Galaxy, 1080x2340): one clickable list around the
+        // whole menu, its texts not clickable, a card's 立即购买 and the nameless "+" of a drink.
+        // The list used to stand for every point in it, so 立即购买 made each tap a purchase.
+        val list = DeviceElement("@e20", "ListView", "", listOf(0, 269, 999, 980), clickable = true)
+        val card = DeviceElement("@e39", "TextView", "多肉大樱桃3次卡", listOf(494, 514, 755, 539))
+        val price = DeviceElement("@e43", "TextView", "¥20.7", listOf(494, 614, 594, 634))
+        val buy = DeviceElement("@e47", "TextView", "提交订单", listOf(805, 614, 914, 629))
+        val drink = DeviceElement("@e49", "TextView", "芋泥小丸子", listOf(494, 728, 667, 752))
+        val plus = DeviceElement("@e55", "TextView", "", listOf(880, 806, 939, 834))
+        val menu = DeviceFrame("com.tencent.mm", setOf("com.tencent.mm"), 1080, 2340, listOf(list, card, price, buy, drink, plus), "window")
+        fun at(e: DeviceElement) = policy.assessPoint(menu, (e.bounds[0] + e.bounds[2]) * 1080 / 1998, (e.bounds[1] + e.bounds[3]) * 2340 / 1998)
+        assertEquals(PhoneEffect.WRITE, at(plus))
+        assertEquals(PhoneEffect.WRITE, at(drink))
+        assertEquals(PhoneEffect.WRITE, policy.assessPoint(menu, 300, 2000))
+        assertEquals(PhoneEffect.WRITE, policy.assess(menu, list))
+        assertEquals(PhoneEffect.MONEY, at(buy))
+    }
+
+    @Test fun aButtonWithItsLabelInsideIsStillJudgedByTheLabel() {
+        val pay = DeviceElement("@e1", "View", "", listOf(50, 900, 950, 970), clickable = true)
+        val label = DeviceElement("@e2", "TextView", "提交订单", listOf(400, 920, 600, 950))
+        val f = frame(pay, label)
+        assertEquals(PhoneEffect.MONEY, policy.assess(f, pay))
+        assertEquals(PhoneEffect.MONEY, policy.assessPoint(f, 100, 2250))
+    }
 }

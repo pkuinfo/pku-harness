@@ -1,6 +1,7 @@
 // Derived from Mika, Apache-2.0. See the module NOTICE and LICENSE.
 package org.pkuinfo.harness.phone.policy
 
+import org.pkuinfo.harness.phone.core.CONTAINER_AREA
 import org.pkuinfo.harness.phone.platform.screen.CdpKeys
 import org.pkuinfo.harness.phone.platform.screen.KeyCombo
 import org.pkuinfo.harness.phone.platform.screen.KeyModifier
@@ -294,7 +295,7 @@ object IrreversibleDetector {
         ScreenDiagnosis.paymentText(s.elements.map { it.name })?.let { return it }
         val shown = s.elements.filter { !it.editable && !it.hint }
         val amount = shown.any { e -> TOTAL_LABELS.any { it in Hant.fold(e.name) } || AMOUNT.containsMatchIn(rowText(e, shown)) }
-        return if (amount && paySheet(shown)) "payment sheet with an amount" else null
+        return if (amount && paySheet(shown, named = true)) "payment sheet with an amount" else null
     }
 
     /**
@@ -396,7 +397,7 @@ object IrreversibleDetector {
      * (先去掉「支持花呗付款」「货到付款」一类介绍);页面上有立即购买、加入购物车时不按这些判。
      * 余额、密码、指纹、零钱只在下半屏、且下半屏有确认/支付一类按钮时才算。
      */
-    private fun paySheet(shown: List<UiElement>): Boolean {
+    private fun paySheet(shown: List<UiElement>, named: Boolean = false): Boolean {
         if (shown.any { e -> ORDER_CONTEXT.any { it in Hant.fold(e.name).filterNot(Char::isWhitespace) } }) return false
         val bottomButton = shown.any { b ->
             b.clickable && top(b) >= BOTTOM_REGION && Hant.fold(b.name).filterNot(Char::isWhitespace).lowercase().let { n ->
@@ -405,8 +406,8 @@ object IrreversibleDetector {
         }
         return shown.any { e ->
             val t = Hant.fold(e.name).filterNot(Char::isWhitespace).replace(PAYMENT_ADS, "")
-            PAY_SHEET_WORDS.any { it in t } || PAY_SHEET_ENGLISH.containsMatchIn(e.name) ||
-                listOf("支付", "付款").any { w -> occurrences(t, w).any { actionAt(t, w, it) } } ||
+            PAY_SHEET_WORDS.any { it in t } ||
+                (!named && (PAY_SHEET_ENGLISH.containsMatchIn(e.name) || listOf("支付", "付款").any { w -> occurrences(t, w).any { actionAt(t, w, it) } })) ||
                 (bottomButton && top(e) >= BOTTOM_REGION && WEAK_PAY_SHEET_WORDS.any { it in t })
         }
     }
@@ -505,12 +506,16 @@ object IrreversibleDetector {
 
     private fun at(s: ScreenSnapshot, x: Int, y: Int): UiElement? {
         val under = s.elements.filter { contains(it, x, y) }
-        return under.filter { it.clickable }.minByOrNull(::area) ?: under.minByOrNull(::area)
+        return under.filter { it.clickable }.minByOrNull(::area)?.takeIf { area(it) <= CONTAINER_AREA } ?: under.minByOrNull(::area)
     }
 
-    /** 没有名字的可点容器连同落在它里面、不可点的文字子元素一起判;不可点的空白节点(如整屏的根)不展开。 */
+    /**
+     * 没有名字的可点容器连同落在它里面、不可点的文字子元素一起判;不可点的空白节点(如整屏的根)不展开。
+     * 超过屏幕十分之一的可点容器(小程序、网页里包住整份菜单的列表)也不展开:里面某一处的「立即购买」
+     * 不是点这个列表任意一处的后果。
+     */
     private fun withChildren(e: UiElement, s: ScreenSnapshot): List<UiElement> {
-        if (e.name.isNotBlank() || !e.clickable) return listOf(e)
+        if (e.name.isNotBlank() || !e.clickable || area(e) > CONTAINER_AREA) return listOf(e)
         return listOf(e) + s.elements.filter { it !== e && !it.clickable && it.name.isNotBlank() && inside(it, e) }
     }
 

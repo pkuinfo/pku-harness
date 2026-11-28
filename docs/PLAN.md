@@ -289,6 +289,19 @@ doesn't keep (the shop, the options).
   positions use the real screen size, not the size of Copilot's display.
 - [x] Fallback: when the phone is locked as the mini program opens, it stays on Copilot's display
   and is handed over the old way (`restore` replay).
-- [ ] Not verifiable on the emulator: the recreation itself on a Samsung (the emulator's displays
-  have the same configuration; tested with a density change instead). Other mini program hosts
-  (Alipay) are not in `StartsOver` yet.
+- [x] Verified on a Galaxy S25 (Android 16, WeChat 8.0.80) with 蜜雪冰城: the move does recreate
+  the mini program (event log `wm_relaunch_resume_activity`, mask 0x4408: colour mode, screen
+  size, touchscreen; Copilot's display has no HDR or wide colour and no touchscreen, and the
+  page handles neither change), and with the page on the user's screen the
+  order reaches 订单结算 and stays there at the handoff. Found on that run and fixed:
+  - `paymentPage` locked a whole screen on any text with 支付/付款/Pay next to an amount, so
+    WeChat's chat list with the 微信支付 row ("¥18.90 paid") refused every tap. The whole-screen
+    lock now needs a named cashier word (支付方式, 收银台, 确认支付, 支付密码…).
+  - A mini program reports one clickable list around a whole menu of texts that aren't clickable.
+    A point in it was judged by every text in the list (a card's 立即购买 made each tap a
+    purchase), and a tap on a text pressed a random point of the list. A clickable element over
+    `CONTAINER_AREA` (a tenth of the screen) is a container: the tap is judged by, and lands on,
+    the element at the point.
+- [ ] A shop's pop-up on the order page (蜜雪冰城's 加购 sheet) stays for the user to close: with
+  确认支付 on the screen every tap is the user's. Other mini program hosts (Alipay) are not in
+  `StartsOver` yet.

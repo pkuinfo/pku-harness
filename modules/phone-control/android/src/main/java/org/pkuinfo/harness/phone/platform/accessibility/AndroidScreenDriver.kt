@@ -1870,8 +1870,14 @@ class AndroidScreenDriver(
 
     /** Nodes locate the target; all pointer input is injected by the display-owned shell helper. */
     private suspend fun click(node: AccessibilityNodeInfo): Boolean {
-        val target = ancestorOrSelf(node) { it.isClickable && it.isEnabled } ?: node
-        val rect = android.graphics.Rect().also { target.getBoundsInScreen(it) }
+        fun bounds(n: AccessibilityNodeInfo) = android.graphics.Rect().also { n.getBoundsInScreen(it) }
+        // A mini program or web page reports its texts as not clickable inside one clickable list
+        // or page: a container that size is not the button, and a point somewhere in it is not
+        // the element (the tap landed in the middle of the page and the store row never opened).
+        val container = org.pkuinfo.harness.phone.core.CONTAINER_AREA * screenWidth * screenHeight / (999L * 999L)
+        val target = ancestorOrSelf(node) { it.isClickable && it.isEnabled }
+            ?.takeIf { it == node || bounds(it).let { r -> r.width().toLong() * r.height() <= container } } ?: node
+        val rect = bounds(target)
         if (!rect.intersect(0, 0, screenWidth, screenHeight) || rect.isEmpty) return false
         return touch(pacing.within(rect.left, rect.top, rect.right, rect.bottom))
     }

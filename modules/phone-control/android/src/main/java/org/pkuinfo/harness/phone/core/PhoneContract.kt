@@ -47,12 +47,21 @@ fun interface ActionPolicy {
         elementAt(frame, x, y)?.let { assess(frame, it) } ?: PhoneEffect.WRITE
 }
 
-/** The smallest observed element (bounds normalized to 0–999) containing a display-pixel point, clickable first. */
+/** A clickable element larger than this (0–999 × 0–999, a tenth of the screen) is a container, not a button. */
+const val CONTAINER_AREA = 100_000L
+
+/**
+ * The observed element (bounds normalized to 0–999) a tap at a display-pixel point lands on: the
+ * smallest clickable one containing it, unless that one is a container (a web page or mini program
+ * reports one clickable list around a whole menu of texts that aren't clickable); then the smallest
+ * element under the point, so the tap is judged by what is at the point and not by everything in
+ * the list.
+ */
 fun elementAt(frame: DeviceFrame, x: Int, y: Int): DeviceElement? {
     fun norm(p: Int, size: Int) = if (size <= 1) 0 else (p * 999.0 / (size - 1)).toInt().coerceIn(0, 999)
     val nx = norm(x, frame.width)
     val ny = norm(y, frame.height)
-    return frame.elements
-        .filter { it.bounds.size == 4 && nx in it.bounds[0]..it.bounds[2] && ny in it.bounds[1]..it.bounds[3] }
-        .minWithOrNull(compareBy<DeviceElement>({ !it.clickable }, { (it.bounds[2] - it.bounds[0]).toLong() * (it.bounds[3] - it.bounds[1]) }))
+    val under = frame.elements.filter { it.bounds.size == 4 && nx in it.bounds[0]..it.bounds[2] && ny in it.bounds[1]..it.bounds[3] }
+    fun area(e: DeviceElement) = (e.bounds[2] - e.bounds[0]).toLong() * (e.bounds[3] - e.bounds[1])
+    return under.filter { it.clickable }.minByOrNull(::area)?.takeIf { area(it) <= CONTAINER_AREA } ?: under.minByOrNull(::area)
 }
