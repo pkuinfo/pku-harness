@@ -2,7 +2,7 @@ import { registerCampusService, serviceName } from '../account';
 import { campusFetch, resetSession, type CampusResponse, type RequestOptions } from '../http';
 
 import { portalHandoff } from './portal-handoff';
-import { pageFromLocation, parseLogin, SIMSO_BASE, SIMSO_ENTRY_PORTLET, SIMSO_PORTLET, simsoSessionLost, simsoUrl, withSession } from './simso-session';
+import { pageFromLocation, parseLogin, scrubSimso, SIMSO_BASE, SIMSO_ENTRY_PORTLET, SIMSO_PORTLET, simsoSessionLost, simsoUrl, simsoWrite, withSession } from './simso-session';
 
 import { t } from '@/i18n';
 
@@ -15,8 +15,10 @@ import { t } from '@/i18n';
  * X-Requested-With: XMLHttpRequest) → `{ success, sid, xh }` + `SESSION` cookie (Path=/ssapi).
  * The token is single use and expires in about 8 minutes, so it is redeemed at once. Every later
  * call is /ssapi/<path>?sid=&_sk=<xh> (same as the site's axios interceptor, bundle
- * ssapitrpt.*.js). `sid` and `xh` stay in memory here; plugins send plain paths and never see them
- * (getLoginInfo / simsoLogin / logout are refused). errorCode 2/3/5 or HTTP 401 signs in once more.
+ * ssapitrpt.*.js). `sid` and `xh` stay in memory here; plugins send plain paths and never see them:
+ * only the plugins' own paths are reachable (simso-session.ts SIMSO_PATHS), and answers carry the
+ * URL without sid / _sk. errorCode 2/3/5 or HTTP 401 signs in once more and repeats a read; a write
+ * (any POST, and the GETs that save, submit, cancel or send an SMS) is never sent twice.
  *
  * Second factor (visitor submit): the site asks per application (`sendEcyzCode` → type byz | opt |
  * sms | wx). That is a plugin-level protocol, not a login: the plugin takes the code from the
@@ -68,13 +70,14 @@ async function request(req: RequestOptions, retried = false): Promise<CampusResp
     headers: { ...HEADERS, accept: 'application/json, text/plain, */*', ...req.headers },
   });
   if (simsoSessionLost(res.status, res.body)) {
-    if (retried) throw new Error(t('app.campus.errors.sessionLost', { service: serviceName('simso') }));
     auth = null;
     await resetSession(SESSION);
+    // A write is never sent twice: the user (or the agent, after asking) runs it again.
+    if (retried || simsoWrite(url, req.method)) throw new Error(t('app.campus.errors.sessionLost', { service: serviceName('simso') }));
     await signIn();
     return request(req, true);
   }
-  return res;
+  return scrubSimso(res, url, sid);
 }
 
 registerCampusService(SESSION, {
@@ -82,6 +85,7 @@ registerCampusService(SESSION, {
   async reset() {
     auth = null;
     await resetSession(SESSION);
+    await resetSession('simso-open');
   },
   /** A signed-in simso page for the 出入校 forms (they need file uploads): `…/pages/index.html?page=…&token=<T>`. */
   async handoff() {

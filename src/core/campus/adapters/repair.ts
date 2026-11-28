@@ -2,7 +2,7 @@ import { campusAccount, credentials, refreshProfile, registerCampusService, serv
 import { campusFetch, cookieValue, resetSession, type CampusResponse, type RequestOptions } from '../http';
 
 import { DESKTOP_UA, followHops } from './life-http';
-import { directorySessionLost, REPAIR_LIST, REPAIR_ORIGIN, REPAIR_SUBMIT, repairFormError, repairFormFrom, repairListUrl, repairMultipart, repairPath } from './life-session';
+import { directorySessionLost, REPAIR_LIST, REPAIR_ORIGIN, REPAIR_SUBMIT, repairFormError, repairFormFrom, repairListUrl, repairMultipart, repairPath, repairSubmitLost } from './life-session';
 import { portalHandoff } from './portal-handoff';
 
 import { t } from '@/i18n';
@@ -71,9 +71,11 @@ async function request(req: RequestOptions, retried = false): Promise<CampusResp
   }
 
   const res = await campusFetch(SESSION, { ...out, followRedirects: false, headers: { ...HEADERS, ...req.headers } });
-  if (directorySessionLost(res.status, res.body, res.location)) {
-    if (retried) throw new Error(t('app.campus.errors.sessionLost', { service: serviceName('repair') }));
+  const submit = path === REPAIR_SUBMIT;
+  if (submit ? repairSubmitLost(res.status, res.body, res.location) : directorySessionLost(res.status, res.body, res.location)) {
     await resetSession(SESSION);
+    // A new request is never filed twice: the user (or the agent, after asking) submits again.
+    if (retried || submit) throw new Error(t('app.campus.errors.sessionLost', { service: serviceName('repair') }));
     await signIn();
     return request(req, true);
   }

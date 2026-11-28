@@ -1,6 +1,7 @@
 import { registerCampusService, serviceName } from '../account';
 import { APP_HEADERS, campusFetch, resetSession, type CampusResponse, type RequestOptions } from '../http';
 
+import { upgradeHttp } from './life-session';
 import { portalHandoff } from './portal-handoff';
 import { stripHandoff, wyqqhSessionLost, wyqqhUrl } from './wyqqh-session';
 
@@ -21,13 +22,15 @@ import { t } from '@/i18n';
  */
 
 const SESSION = 'wyqqh';
+/** The portal may hand out an http callback; release builds (and openSignedIn) only allow https. */
+const HOSTS = ['wyqqh.pku.edu.cn'] as const;
 let landing: string | null = null;
 let signingIn: Promise<CampusResponse> | null = null;
 
 async function login(): Promise<CampusResponse> {
   landing = null;
   const { location } = await portalHandoff(SESSION, 'wyqqh', 'wyqqh');
-  const res = await campusFetch(SESSION, { url: location, followRedirects: true, headers: APP_HEADERS });
+  const res = await campusFetch(SESSION, { url: upgradeHttp(location, HOSTS), followRedirects: true, headers: APP_HEADERS });
   if (res.status >= 400) throw new Error(t('app.campus.errors.signInHttp', { service: serviceName('wyqqh'), status: res.status }));
   if (wyqqhSessionLost(res.status, res.url, res.body)) throw new Error(t('app.campus.errors.noCredential', { service: serviceName('wyqqh') }));
   landing = stripHandoff(res.url);
@@ -64,10 +67,11 @@ registerCampusService(SESSION, {
   async reset() {
     landing = null;
     await resetSession(SESSION);
+    await resetSession('wyqqh-open');
   },
   /** The signed-in consent page for the browser (the user changes the consent there). */
   async handoff() {
     const { location } = await portalHandoff('wyqqh-open', 'wyqqh', 'wyqqh');
-    return location;
+    return upgradeHttp(location, HOSTS);
   },
 });

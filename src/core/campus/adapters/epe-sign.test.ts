@@ -3,7 +3,7 @@ import { createCipheriv, createHash } from 'node:crypto';
 
 import { describe, expect, test } from 'bun:test';
 
-import { epeOrderPin, epeSign, epeSignHeaders, md5, parsePairs, submitClick, withOrderPin } from './epe-sign';
+import { epeOrderPin, epeSessionLost, epeSign, epeSignHeaders, isEpeWrite, md5, parsePairs, submitClick, withOrderPin } from './epe-sign';
 
 describe('md5', () => {
   test('RFC 1321 vectors', () => {
@@ -66,5 +66,27 @@ describe('orderPin (keySetPassword of the 提交 click)', () => {
     expect(withOrderPin('/api/reservation/order/submit', 'venueSiteId=60', () => 'PIN')).toBe('venueSiteId=60');
     expect(withOrderPin('/api/captcha/check', 'orderPin=', () => 'PIN')).toBe('orderPin=');
     expect(withOrderPin('/api/reservation/order/submit', undefined, () => 'PIN')).toBeUndefined();
+  });
+});
+
+describe('session loss', () => {
+  test('only the site\'s own log-in-again codes', () => {
+    expect(epeSessionLost(401, '')).toBe(true);
+    expect(epeSessionLost(200, '{"code":408,"message":"登录已过期"}')).toBe(true);
+    expect(epeSessionLost(200, '{"code":"406","message":"x"}')).toBe(true);
+    expect(epeSessionLost(200, '{"code":401,"data":{"toLogin":1}}')).toBe(true);
+  });
+  test('a captcha that expired or another error is not a lost session', () => {
+    expect(epeSessionLost(200, '{"code":500,"message":"验证码已过期，请重新获取"}')).toBe(false);
+    expect(epeSessionLost(200, '{"code":400,"message":"token失效"}')).toBe(false);
+    expect(epeSessionLost(200, '{"code":401,"message":"无权限"}')).toBe(false);
+    expect(epeSessionLost(200, '{"code":200,"data":{}}')).toBe(false);
+    expect(epeSessionLost(200, '<html>')).toBe(false);
+  });
+  test('every POST is a write', () => {
+    expect(isEpeWrite('POST')).toBe(true);
+    expect(isEpeWrite('post')).toBe(true);
+    expect(isEpeWrite('GET')).toBe(false);
+    expect(isEpeWrite(undefined)).toBe(false);
   });
 });

@@ -2,7 +2,7 @@ import { credentials, registerCampusService, serviceName } from '../account';
 import { campusFetch, cookieValue, form, FORM, resetSession, type CampusResponse, type RequestOptions } from '../http';
 import { iaaaSignIn, type IaaaApp } from '../iaaa';
 
-import { epeOrderPin, epeSignHeaders, parsePairs, submitClick, withOrderPin, type SignValue } from './epe-sign';
+import { epeOrderPin, epeSessionLost, epeSignHeaders, isEpeWrite, parsePairs, submitClick, withOrderPin, type SignValue } from './epe-sign';
 
 import { secrets } from '@/core/store/secrets';
 import { t } from '@/i18n';
@@ -22,6 +22,8 @@ import { t } from '@/i18n';
  * Booking (pkucli docs/portal-services-api.md §1) needs a click captcha, which we never solve:
  * the user taps it in the app (host ability captcha.clickWord). An order/submit body with an empty
  * `orderPin` gets the site's pin filled in here (epe-sign.ts epeOrderPin), before signing.
+ * A lost session (epe-sign.ts epeSessionLost) signs in again and repeats a GET; a POST is never
+ * sent twice.
  */
 
 const SESSION = 'epe';
@@ -46,15 +48,6 @@ const envelope = (body: string): Envelope | null => {
     return null;
   }
 };
-
-/** HTTP 401, or a non-200 code whose message says the login/token is gone. */
-function lost(res: CampusResponse) {
-  if (res.status === 401) return true;
-  const env = envelope(res.body);
-  if (!env || env.code == null || Number(env.code) === 200) return false;
-  if (Number(env.code) === 401) return true;
-  return /过期|失效|未登录|重新登录|登录超时|token|unauthori/i.test(`${env.message ?? ''}${env.msg ?? ''}`);
-}
 
 /** Path after /venue-server, query pairs, and the URL without its query. */
 function split(url: string) {
@@ -172,13 +165,14 @@ async function request(req: RequestOptions, retried = false): Promise<CampusResp
     return epeOrderPin(x, y);
   }) : req.body;
   const res = await signedFetch({ ...req, url, body }, { cgAuthorization: auth });
-  if (lost(res) && !retried) {
+  if (epeSessionLost(res.status, res.body)) {
     token = null;
     await secrets.delete(TOKEN_SECRET).catch(() => {});
+    // A booking, payment, cancel or captcha answer is never sent twice: the user runs it again.
+    if (retried || isEpeWrite(req.method)) throw new Error(t('app.campus.errors.sessionLost', { service: serviceName('epe') }));
     await signIn();
     return request(req, true);
   }
-  if (lost(res)) throw new Error(t('app.campus.errors.sessionLost', { service: serviceName('epe') }));
   const sso = cookieValue(SESSION, `${ORIGIN}/`, 'sso_pku_token') ?? '';
   return { ...res, body: scrub(res.body, [auth, sso]) };
 }

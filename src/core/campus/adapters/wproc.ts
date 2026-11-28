@@ -2,7 +2,7 @@ import { registerCampusService, serviceName } from '../account';
 import { campusFetch, cookieValue, resetSession, type CampusResponse, type RequestOptions } from '../http';
 
 import { DESKTOP_UA, followHops } from './life-http';
-import { appointmentRows, cancelAppointmentId, ownsAppointment, PROCESS_ORIGIN, resolveLocation, upgradeHttp, WPROC_CANCEL, WPROC_LAUNCH, WPROC_MINE, WPROC_ORIGIN, wprocPath, wprocSessionLost } from './life-session';
+import { appointmentRows, cancelAppointmentId, isWprocWrite, ownsAppointment, PROCESS_ORIGIN, resolveLocation, upgradeHttp, WPROC_CANCEL, WPROC_LAUNCH, WPROC_MINE, WPROC_ORIGIN, wprocPath, wprocSessionLost } from './life-session';
 import { portalHandoff } from './portal-handoff';
 import { tokenFromLocation } from './portal-token';
 
@@ -105,9 +105,9 @@ async function request(req: RequestOptions, retried = false): Promise<CampusResp
 
   const res = await send({ ...req, url });
   if (wprocSessionLost(res.status, res.body, res.location)) {
-    // Nothing was done on a lost session, so a write can be sent again after signing in.
-    if (retried) throw new Error(t('app.campus.errors.sessionLost', { service: serviceName('wproc') }));
     await resetSession(SESSION);
+    // A booking or cancel is never sent twice: the user (or the agent, after asking) tries again.
+    if (retried || isWprocWrite(path)) throw new Error(t('app.campus.errors.sessionLost', { service: serviceName('wproc') }));
     await signIn();
     return request(req, true);
   }

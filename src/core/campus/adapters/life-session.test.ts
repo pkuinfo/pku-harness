@@ -6,6 +6,7 @@ import {
   cancelAppointmentId,
   directoryPath,
   directorySessionLost,
+  isWprocWrite,
   ownsAppointment,
   pathOn,
   repairFormError,
@@ -13,6 +14,7 @@ import {
   repairListUrl,
   repairMultipart,
   repairPath,
+  repairSubmitLost,
   resolveLocation,
   upgradeHttp,
   wprocPath,
@@ -117,5 +119,22 @@ describe('directory', () => {
     expect(directorySessionLost(302, '', '/login')).toBe(true);
     expect(directorySessionLost(200, '<html><script>location="https://iaaa.pku.edu.cn/iaaa/oauth.jsp"</script>')).toBe(true);
     expect(directorySessionLost(401, '')).toBe(true);
+  });
+});
+
+describe('no write replays', () => {
+  test('wproc launch and cancel are writes, the list is not', () => {
+    expect(isWprocWrite('/site/reservation/launch')).toBe(true);
+    expect(isWprocWrite('/site/reservation/single-time-cancel')).toBe(true);
+    expect(isWprocWrite('/site/reservation/my-list-time')).toBe(false);
+  });
+  test('repair submit: only a login redirect or page is a lost session', () => {
+    expect(repairSubmitLost(401, '')).toBe(true);
+    expect(repairSubmitLost(302, '', 'https://iaaa.pku.edu.cn/iaaa/oauth.jsp?appID=x')).toBe(true);
+    expect(repairSubmitLost(302, '', '/bxsp2020/login.jsp')).toBe(true);
+    expect(repairSubmitLost(200, '<html><title>登录</title></html>')).toBe(true);
+    expect(repairSubmitLost(302, '', '/bxsp2020/ctrl/index.jsp')).toBe(false);
+    expect(repairSubmitLost(200, '{"success":false}')).toBe(false);
+    expect(repairSubmitLost(200, '{"success":true}')).toBe(false);
   });
 });

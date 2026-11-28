@@ -59,6 +59,8 @@ export const WPROC_PATHS = [
 export const WPROC_LAUNCH = '/site/reservation/launch';
 export const WPROC_CANCEL = '/site/reservation/single-time-cancel';
 export const WPROC_MINE = '/site/reservation/my-list-time';
+/** A booking or a cancel: never sent twice, even when the session turned out to be gone. */
+export const isWprocWrite = (path: string) => path === WPROC_LAUNCH || path === WPROC_CANCEL;
 
 /** The wproc path of an allowed request URL, or null. */
 export function wprocPath(url: string): string | null {
@@ -120,6 +122,18 @@ export const REPAIR_CONTENT_MAX = 200;
 export function repairPath(url: string): string | null {
   const p = pathOn(url, REPAIR_ORIGIN);
   return p && (REPAIR_PATHS as readonly string[]).includes(p) ? p : null;
+}
+
+/**
+ * A lost session on submitPersonalApply. applySheetCtrl.js judges the answer only by
+ * `data.success === true` (anything else is /apply/error), so a redirect is "lost" only when it
+ * points at a login page; another answer goes back to the plugin as the page would show it.
+ */
+export function repairSubmitLost(status: number, body: string, location?: string | null): boolean {
+  if (status === 401) return true;
+  if (status >= 300 && status < 400) return /login|oauth\.jsp|iaaa\.pku\.edu\.cn/i.test(location ?? '');
+  const head = body.trimStart();
+  return head.startsWith('<') && /iaaa\.pku\.edu\.cn|oauth\.jsp|登录/.test(head);
 }
 
 /**

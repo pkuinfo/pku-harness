@@ -91,6 +91,29 @@ export function withOrderPin(path: string, body: string | undefined, pin: () => 
     .join('&');
 }
 
+// ── Session loss ──────────────────────────────────────────────────────────────────────────────
+
+/**
+ * The site's own rule (chingo.*.js ajax wrapper, success handler): `code == 401 && data.toLogin === 1`,
+ * `code == 408` (LOGIN_EXPIRE) or `code == "406"` sends the user to log in again; any other code is
+ * just an error message (a captcha that expired, a slot already taken, …). HTTP 401 means the same.
+ */
+export function epeSessionLost(status: number, body: string): boolean {
+  if (status === 401) return true;
+  let j: { code?: unknown; data?: { toLogin?: unknown } | null };
+  try {
+    j = JSON.parse(body) as typeof j;
+  } catch {
+    return false;
+  }
+  if (!j || typeof j !== 'object') return false;
+  const code = Number(j.code);
+  return code === 408 || code === 406 || (code === 401 && j.data?.toLogin === 1);
+}
+
+/** Every POST (order/submit, order/pay, finances/order/cancel, captcha/check) is never sent twice. */
+export const isEpeWrite = (method: string | undefined) => (method ?? 'GET').toUpperCase() !== 'GET';
+
 // ── MD5 (RFC 1321) over the UTF-8 bytes of a string ───────────────────────────────────────────
 
 const S = [7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21];

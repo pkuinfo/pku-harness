@@ -10,21 +10,66 @@ export const SIMSO_PORTLET = 'sadEpiVisitorAppt';
 /** The 出入校 form pages (applications need file uploads), opened in the browser. */
 export const SIMSO_ENTRY_PORTLET = 'stuCampusExEnReq';
 
-/** Paths a plugin may not call: they hand out the sid or end the session. */
-const BLOCKED = /^\/ssapi\/(simsoLogin|getLoginInfo|logout|extLogin)(\?|$|\/)/;
+/**
+ * The only /ssapi paths a plugin may call: the ones the campus-access (学生预约访客, 学生出入校) and
+ * grades (CET) plugins use. Anything else (simsoLogin, getLoginInfo, logout, …) is refused, so the
+ * sid and the session never reach a plugin.
+ */
+const VISITOR = '/ssapi/stuaffair/epiVisitorAppt';
+const ENTRY = '/ssapi/stuaffair/epiApply';
+export const SIMSO_PATHS: readonly string[] = [
+  `${VISITOR}/getSqzt`,
+  `${VISITOR}/getJqyyrList`,
+  `${VISITOR}/getSqxxHis`,
+  `${VISITOR}/getSqxx`,
+  `${VISITOR}/saveSqxx`,
+  `${VISITOR}/sendEcyzCode`,
+  `${VISITOR}/submitSqxx`,
+  `${VISITOR}/cancelSubmit`,
+  `${ENTRY}/getJrsqxx`,
+  `${ENTRY}/getSqxxHis`,
+  '/ssapi/commbiz/lxfs/getLxfs',
+  '/ssapi/ec/cet46/stuScore/getStuBasicAndScoreInfo',
+];
+
+/** Calls that change something (or send an SMS), even the ones the site makes as GET: never sent twice. */
+const SIMSO_WRITES: readonly string[] = [`${VISITOR}/saveSqxx`, `${VISITOR}/sendEcyzCode`, `${VISITOR}/submitSqxx`, `${VISITOR}/cancelSubmit`];
 
 /** Normalise a plugin's path or URL to an absolute /ssapi URL on simso, or null when not allowed. */
 export function simsoUrl(input: string): string | null {
-  let path: string;
+  let rest: string;
   if (/^https?:\/\//i.test(input)) {
     if (!input.startsWith(`${SIMSO_BASE}/`)) return null;
-    path = input.slice(SIMSO_BASE.length);
+    rest = input.slice(SIMSO_BASE.length);
   } else {
-    path = input.startsWith('/') ? input : `/${input}`;
+    rest = input.startsWith('/') ? input : `/${input}`;
   }
+  const q = rest.search(/[?#]/);
+  let path = q < 0 ? rest : rest.slice(0, q);
+  const query = q < 0 ? '' : rest.slice(q);
+  if (query.startsWith('#')) return null;
+  // No encodings, matrix params, empty or dot segments, backslashes: the path must be literal.
+  if (/[%;\\]|\/\//.test(path) || path.split('/').some((seg) => seg === '.' || seg === '..')) return null;
   if (!path.startsWith('/ssapi/')) path = `/ssapi${path}`;
-  if (BLOCKED.test(path) || path.includes('..')) return null;
-  return `${SIMSO_BASE}${path}`;
+  if (!SIMSO_PATHS.includes(path)) return null;
+  return `${SIMSO_BASE}${path}${query}`;
+}
+
+/** True for a call that must never be replayed after a session loss. */
+export function simsoWrite(url: string, method: string | undefined): boolean {
+  if ((method ?? 'GET').toUpperCase() !== 'GET') return true;
+  return SIMSO_WRITES.includes(url.replace(SIMSO_BASE, '').split('?')[0]);
+}
+
+/**
+ * What a plugin gets back: the URL it asked for (without sid / _sk) and no header that carries the
+ * sid (a Location, say). The body is the service's own answer.
+ */
+export function scrubSimso<T extends { url: string; headers: Record<string, string>; location: string | null }>(res: T, url: string, sid: string): T {
+  const headers: Record<string, string> = {};
+  for (const [k, v] of Object.entries(res.headers)) if (!sid || !v.includes(sid)) headers[k] = v;
+  const location = res.location && sid && res.location.includes(sid) ? null : res.location;
+  return { ...res, url, headers, location };
 }
 
 /** Add `sid` and `_sk` (the student id) like the site's request interceptor; existing params win. */
