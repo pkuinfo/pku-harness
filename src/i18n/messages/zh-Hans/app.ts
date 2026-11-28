@@ -347,6 +347,7 @@ export const app = {
       wproc: '班车预约',
       repair: '报修',
       directory: '人员查询',
+      hospital: '校医院',
     },
     errors: {
       notSignedIn: '还没有登录校园账号（设置 → 校园账号）',
@@ -382,6 +383,10 @@ export const app = {
       electiveSession: '选课网会话失效，重新登录后仍无法访问',
       spaceSignedOut: '空间预约系统登录后仍显示未登录，请稍后再试',
       spaceNoEntry: '空间预约系统没有返回登录地址（kjyy.lib.pku.edu.cn 可能在维护）',
+      hospitalOffCampus: '校医院（i看牙、体检/检验/检查报告）只能在校园网内访问：请连接校园网（PKU / PKU Secure）后再试，不要走代理或 VPN。',
+      hospitalUrl: '校医院服务只接受 i看牙（/api/Appt/…）和报告系统（/hospital/…）的地址',
+      hospitalReport: '报告文件打开失败：校医院没有返回 PDF',
+      hospitalNoViewer: '手机上没有能打开 PDF 的应用',
     },
     /** 手机令牌 binding (otp.ts). */
     otp: {

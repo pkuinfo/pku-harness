@@ -9,6 +9,7 @@ import './directory';
 import './disk';
 import './elective';
 import './epe';
+import './hospital';
 import './langbase';
 import './library';
 import './mail';

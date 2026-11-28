@@ -345,6 +345,7 @@ export const app: Messages['app'] = {
       wproc: 'Shuttle booking',
       repair: 'Repairs',
       directory: 'People search',
+      hospital: 'University Hospital',
     },
     errors: {
       notSignedIn: 'You’re not signed in to your campus account (Settings → Campus account).',
@@ -380,6 +381,10 @@ export const app: Messages['app'] = {
       electiveSession: 'The Course selection session expired and signing in again didn’t help',
       spaceSignedOut: 'Library space booking still shows you as signed out. Try again later.',
       spaceNoEntry: 'Library space booking didn’t return a sign-in link (kjyy.lib.pku.edu.cn may be down for maintenance)',
+      hospitalOffCampus: 'The University Hospital services (dental booking, medical reports) only work on the campus network. Connect to PKU or PKU Secure and try again, without a proxy or VPN.',
+      hospitalUrl: 'The hospital service only accepts dental booking (/api/Appt/…) and report (/hospital/…) addresses',
+      hospitalReport: 'Couldn’t open the report: the hospital didn’t return a PDF',
+      hospitalNoViewer: 'No app on this phone can open PDFs',
     },
     otp: {
       authFailed: 'Identity check failed: {reason}',

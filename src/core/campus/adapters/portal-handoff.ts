@@ -16,7 +16,7 @@ import { t } from '@/i18n';
 
 const PORTAL_BASE = 'https://portal.pku.edu.cn/portal2017';
 
-export type PortalAppName = 'rec' | 'xiaobei' | 'zhixue' | 'simso' | 'wyqqh' | 'wproc' | 'repair' | 'directory';
+export type PortalAppName = 'rec' | 'xiaobei' | 'zhixue' | 'simso' | 'wyqqh' | 'wproc' | 'repair' | 'directory' | 'hospital';
 
 /**
  * Fresh portal hand-off for `appId`: the (absolute) callback URL and its token. `extra` adds query
