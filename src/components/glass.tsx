@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Pressable, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
-import { glassMaterial, radius as radii, useThemeName } from '@/theme';
+import { glassMaterial, radius as radii, useTheme, useThemeName } from '@/theme';
 import { haptics } from '@/utils/haptics';
 import { timings } from '@/theme/transitions';
 
@@ -22,6 +22,8 @@ export type GlassProps = {
 /** Opaque neutral panels. The legacy component name remains stable for plugin compatibility. */
 export function Glass({ children, style, radius = radii.lg, tone = 'regular', onPress, onLongPress, accessibilityLabel, accessibilityRole, haptic = true }: GlassProps) {
   const m = glassMaterial[useThemeName()];
+  // Fills follow the theme's surfaces, so a custom look (src/theme/appearance.ts) reaches glass too.
+  const c = useTheme();
   const scale = useSharedValue(1);
   const lift = useSharedValue(0);
   const interactive = !!(onPress || onLongPress);
@@ -40,7 +42,7 @@ export function Glass({ children, style, radius = radii.lg, tone = 'regular', on
           shape,
           {
             borderColor: brand ? m.brandEdge : m.edge,
-            backgroundColor: brand ? m.brand : tone === 'strong' ? m.fillStrong : m.fill,
+            backgroundColor: brand ? c.brand : tone === 'strong' ? c.surface2 : c.surface,
           },
         ]}>
         {interactive ? <Animated.View className="absolute inset-0" style={[{ backgroundColor: m.pressed }, liftStyle]} /> : null}

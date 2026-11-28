@@ -338,3 +338,15 @@ doesn't keep (the shop, the options).
 - [ ] To check on device: payment SDKs that refuse a virtual display (Meituan's cashier reported a
   parameter error there before) now run there at the user's pay tap. Not yet: two-finger gestures
   in the live view, and back gestures go to the app under it.
+
+## 主题乐园 · Theme park (2026-11-28)
+
+- [x] The user restyles the app by asking (as DeepSeek Harness's creator mode overrides theme
+  tokens): `src/theme/appearance.ts` layers per-theme colour overrides over the built-in tokens
+  (JS `useTheme` and Uniwind CSS variables via `Uniwind.updateCSSVariables`) and a backdrop behind
+  every tab (`components/aurora.tsx`: colour, CSS gradient, or the user's photo with a dim layer).
+  Contrast (WCAG) is checked before anything applies. Host ability `appearance`
+  (`src/core/appearance-service.ts`, sdk `appearance.ts`); built-in plugin `theme` with look /
+  apply / preset / photo / reset and five presets, all contrast-tested.
+- [ ] Not yet: the launcher icon (needs native alternate icons), fonts and corner radius, and a
+  Settings screen with a preview; glass edges and the PKU brand moments keep their own colours.

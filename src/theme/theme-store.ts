@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { useColorScheme } from 'react-native';
 import { Uniwind } from 'uniwind';
 
+import { useAppearance } from './appearance';
 import { courseColors, themes, type ThemeColors, type ThemeName } from './colors';
 
 export type ThemePreference = 'system' | ThemeName;
@@ -37,10 +38,18 @@ export function useThemeName(): ThemeName {
   return system === 'light' ? 'light' : 'dark';
 }
 
-/** Active semantic colours. */
+/** Active semantic colours: the built-in theme with the user's own colours on top (./appearance.ts). */
 export function useTheme(): ThemeColors {
-  return themes[useThemeName()];
+  const name = useThemeName();
+  const own = useAppearance().colors?.[name];
+  if (!own) return themes[name];
+  // One object per override set, so consumers' memo deps stay stable between renders.
+  let merged = mergedCache.get(own);
+  if (!merged) mergedCache.set(own, (merged = { ...themes[name], ...own }));
+  return merged;
 }
+
+const mergedCache = new WeakMap<object, ThemeColors>();
 
 /** Timetable course colour for a palette index. */
 export function useCourseColor(index: number) {

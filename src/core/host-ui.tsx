@@ -174,7 +174,7 @@ function useHostTheme(): HostTheme {
       const list = courseColors[name];
       return list[((i % list.length) + list.length) % list.length];
     },
-    glass: { surface: g.fill, rim: g.edge, sheen: g.topLight },
+    glass: { surface: colors.surface, rim: g.edge, sheen: g.topLight },
     contentWidth,
   };
 }

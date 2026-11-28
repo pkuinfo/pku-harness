@@ -1,5 +1,6 @@
 import { phoneService } from '@/core/phone/service';
 import { awaitSmsCode } from '@/core/campus/sms';
+import { appearanceService } from '@/core/appearance-service';
 import { askClickWord } from '@/core/captcha/prompt';
 import * as Crypto from 'expo-crypto';
 import * as DocumentPicker from 'expo-document-picker';
@@ -72,6 +73,8 @@ const host: HostServices = {
   captcha: {
     clickWord: (req) => askClickWord(req),
   },
+  // The app's own look (sdk appearance.ts): the theme plugin and Settings change it.
+  appearance: appearanceService,
   crypto: {
     sha256: (text) => Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, text, { encoding: Crypto.CryptoEncoding.HEX }),
   },

@@ -1,3 +1,4 @@
+export * from './appearance';
 export * from './brand';
 export * from './colors';
 export * from './motion';

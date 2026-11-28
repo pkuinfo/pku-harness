@@ -21,7 +21,7 @@ import { kv } from '@/core/store/kv';
 import { loadTimezonePreference, persistTimezonePreference } from '@/core/clock/preference';
 import { builtinPlugins } from '@pku-harness/plugins';
 import { getLocalePreference, setLocalePreference, subscribeLocale, type LocalePreference } from '@/i18n';
-import { getThemePreference, setThemePreference, subscribeThemePreference, type ThemePreference } from '@/theme';
+import { getAppearance, getThemePreference, setAppearance, setThemePreference, subscribeAppearance, subscribeThemePreference, type Appearance, type ThemePreference } from '@/theme';
 import { hapticsEnabled, setHapticsEnabled, subscribeHaptics } from '@/utils/haptics';
 import { startPerfMonitor } from '@/core/perf/monitor';
 import { startApprovalNotice } from '@/core/runtime/approval-notice';
@@ -123,6 +123,13 @@ export function boot(): Promise<void> {
       const theme = await prefs.get<ThemePreference>('theme');
       if (theme) setThemePreference(theme);
       subscribeThemePreference(() => prefs.set('theme', getThemePreference()));
+      // The user's own colours and backdrop (src/theme/appearance.ts); a saved one that no longer
+      // passes the checks is dropped rather than applied.
+      const appearance = await prefs.get<Appearance>('appearance');
+      if (appearance) {
+        try { setAppearance(appearance); } catch (e) { console.warn('saved appearance dropped', e); }
+      }
+      subscribeAppearance(() => prefs.set('appearance', getAppearance()));
       const locale = await prefs.get<LocalePreference>('locale');
       if (locale) setLocalePreference(locale);
       subscribeLocale(() => prefs.set('locale', getLocalePreference()));
