@@ -340,6 +340,8 @@ export const app = {
       rec: '饭小北',
       xiaobei: '小北',
       zhixue: '小北智学',
+      simso: '学生信息服务',
+      wyqqh: '畅行清华',
       epe: '智慧场馆',
       disk: '北大网盘',
     },

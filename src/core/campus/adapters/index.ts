@@ -11,4 +11,6 @@ import './epe';
 import './langbase';
 import './library';
 import './mail';
+import './simso';
+import './wyqqh';
 import './zhixue';

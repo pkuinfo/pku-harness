@@ -338,6 +338,8 @@ export const app: Messages['app'] = {
       rec: 'Fanxiaobei',
       xiaobei: 'XiaoBei',
       zhixue: 'XiaoBei Learning',
+      simso: 'Student services (simso)',
+      wyqqh: 'Tsinghua entry consent',
       epe: 'Sports venues',
       disk: 'PKU Cloud Disk',
     },
