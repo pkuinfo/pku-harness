@@ -121,6 +121,17 @@ class AgentDisplay(
         }
     }
 
+    /**
+     * 把这块屏的画面改送到 [surface](交给用户时的实时画面,见 DisplayMirror);null 送回本进程的 ImageReader。
+     * 尺寸不变,屏的配置也不变,上面的应用不会重建。送走期间收不到帧,截图停在送走前的最后一帧。
+     */
+    fun showOn(surface: Surface?): Boolean =
+        runCatching { shell.setDisplaySurface(displayId, surface ?: reader.surface) }.getOrDefault(false)
+
+    /** 建屏时的像素尺寸(画面缓冲区),实时画面按它缩放。 */
+    val pixelWidth: Int get() = bufferWidth
+    val pixelHeight: Int get() = bufferHeight
+
     /** 最近一次收到帧的时刻;还没收到过为 null。 */
     fun lastFrameAt(): Long? = frameArrivedAt.takeIf { it > 0 }
 

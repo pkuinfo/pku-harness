@@ -126,6 +126,10 @@ interface IPhoneController {
     // 把主屏上的这个任务拿到最前面:Copilot 在用户屏上干活的那个任务(setRestoreTask 记下的)被别的盖住了。
     // 只认 setRestoreTask 记下的那个任务;拿不了返回 false。
     boolean frontTask(int taskId) = 54;
+    /** Shows Copilot's display [displayId] on [surface] (its own reader again when handed back). */
+    boolean setDisplaySurface(int displayId, in Surface surface) = 55;
+    /** One finger's touch event (MotionEvent action DOWN/MOVE/UP/CANCEL) on Copilot's own display. */
+    boolean injectTouch(int displayId, int action, int x, int y, long downTime) = 56;
 
     // 沿用早先定下的销毁事务号;AIDL 要求要么全部方法编号要么都不编号
     void destroy() = 16777114;

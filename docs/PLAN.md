@@ -323,4 +323,13 @@ doesn't keep (the shop, the options).
   Copilot: an order page's 确认支付 button or 余额账户 row no longer locks the whole screen (only
   cashier wording does: 支付密码, 支付方式, 收银台…), and a point with only containers under it is
   judged by its row. The pay button itself stays the user's.
-- [ ] Other mini program hosts (Alipay) are not in `StartsOver` yet.
+- [x] Handover in place (2026-11-28, tested by the user on their Galaxy): Copilot works on its own
+  display again (the user asked for background work), and a page that starts over is not moved at
+  the handoff: `DisplayMirror` shows Copilot's display full screen on the user's, live (the display
+  draws into the overlay's surface instead of Copilot's ImageReader, same size, so no configuration
+  change), and the user's touches go to that display (`injectTouch`). Done ends the live view and
+  Copilot reads the page where it is. Moving to the user's screen as the page opens is off
+  (`SETTLE_ON_OPEN`). Measured on the Galaxy: the WeChat Pay sheet opens and is readable on Copilot's
+  display (no FLAG_SECURE). The move is still used when the phone is locked at the handoff.
+- [ ] Not yet: two-finger gestures and typing in the live view (no IME there), and back gestures go
+  to the app under the view. Other mini program hosts (Alipay) are not in `StartsOver` yet.

@@ -16,6 +16,7 @@ import kotlinx.coroutines.withContext
 import org.pkuinfo.harness.phone.core.*
 import org.pkuinfo.harness.phone.platform.accessibility.AndroidScreenDriver
 import org.pkuinfo.harness.phone.platform.accessibility.ScreenAccessibility
+import org.pkuinfo.harness.phone.platform.display.DisplayMirror
 import org.pkuinfo.harness.phone.platform.display.AgentDisplay
 import org.pkuinfo.harness.phone.platform.display.LazyDisplay
 import org.pkuinfo.harness.phone.platform.scope.AppAccessState
@@ -34,15 +35,19 @@ private const val PANEL_HIDE_MS = 120L
 
 /** How long a task brought to the front of the user's screen takes to show its windows. */
 private const val FRONT_SETTLE_MS = 700L
+/** Move a page that starts over to the user's screen as it opens (2026-11-28 fix); off since the in-place handover. */
+private const val SETTLE_ON_OPEN = false
 
 /**
  * Adapts internal Android mechanisms to the Harness session engine's small platform contract.
  * [onClosed] gets whether Copilot was working on the user's screen when the session closed.
  * [hidePanel] hides or shows Copilot's floating panel, for a screenshot of the user's screen.
+ * [raisePanel] puts the panel back on top, above the live view of a page handed over in place.
  */
 class AndroidDevicePort(
     private val context: Context,
     private val hidePanel: suspend (Boolean) -> Unit = {},
+    private val raisePanel: suspend () -> Unit = {},
     private val onClosed: (onUserScreen: Boolean) -> Unit = {},
 ) : DevicePort {
     /**
@@ -271,6 +276,9 @@ class AndroidDevicePort(
             }
 
             override suspend fun settleOnUserScreen(): Boolean {
+                // Copilot works in the background again; a page that starts over is handed over in
+                // place ([handOverInPlace]) instead of being moved to the user's screen as it opens.
+                if (!SETTLE_ON_OPEN) return false
                 if (closed || handedOver) return false
                 val own = display.current?.displayId ?: return false
                 val top = runCatching { helper.topTaskId(own) }.getOrDefault(-1)
@@ -305,6 +313,7 @@ class AndroidDevicePort(
                 val top = runCatching { helper.topTaskId(display.get().displayId) }.getOrDefault(-1)
                 val topPackage = if (top >= 0) runCatching { helper.packageOfTask(top) }.getOrNull() else null
                 val moving = if (topPackage != null && PhoneScope.policy.current().denial(topPackage) == null) top else task.taskId
+                if (handOverInPlace(moving)) return false
                 stays = false
                 settled += moving
                 return moveToUserScreen(moving).also {
@@ -313,6 +322,42 @@ class AndroidDevicePort(
                     if (it) runCatching { helper.setRestoreTask(moving) }
                     screen.onUserScreen = it
                 }
+            }
+
+            /** The live view of Copilot's display while a page is handed over in place; null otherwise. */
+            private var mirror: DisplayMirror? = null
+
+            /**
+             * A page that starts over when moved ([StartsOver]: a WeChat mini program) stays on Copilot's
+             * display, and the user gets it full screen, live, with their touches sent to it
+             * ([DisplayMirror]): the exact page Copilot left, wherever Copilot was working. False when
+             * it can't be shown that way (another page, the phone locked); the move is used then.
+             */
+            private suspend fun handOverInPlace(task: Int): Boolean {
+                val own = display.current ?: return false
+                if (!StartsOver.whenRecreated(runCatching { helper.topActivity(own.displayId) }.getOrNull())) return false
+                if (isMainLocked()) return false
+                val shown = withContext(Dispatchers.Main) {
+                    val view = DisplayMirror(accessibility(), helper, own)
+                    if (view.show()) view.also { mirror = it } else null
+                } ?: return false
+                raisePanel()
+                handedTask = task
+                handedOver = true
+                latest = null
+                android.util.Log.i("CopilotHandoff", "task $task handed over in place: live view of display ${own.displayId} (${shown.showing})")
+                return true
+            }
+
+            /** Ends the live view; the page is Copilot's again, on its own display. True when there was one. */
+            private suspend fun endInPlace(): Boolean {
+                val view = mirror ?: return false
+                mirror = null
+                withContext(Dispatchers.Main) { view.release() }
+                handedTask = -1
+                handedOver = false
+                latest = null
+                return true
             }
 
             override suspend fun endRestore() {
@@ -324,6 +369,7 @@ class AndroidDevicePort(
             }
 
             override suspend fun resume(): Boolean {
+                if (endInPlace()) return false
                 val task = checkNotNull(screen.target.value) { "No app is open" }
                 val moving = handedTask.takeIf { it >= 0 } ?: task.taskId
                 if (stays) {
@@ -356,6 +402,7 @@ class AndroidDevicePort(
                 closed = true
                 val onUserScreen = screen.onUserScreen
                 PhoneScope.state = AppAccessState(available = false, revision = PhoneScope.state.revision + 1)
+                runCatching { endInPlace() }
                 withContext(Dispatchers.IO) {
                     runCatching { helper.setRestoreTask(-1) }
                     runCatching { helper.restoreClip() }

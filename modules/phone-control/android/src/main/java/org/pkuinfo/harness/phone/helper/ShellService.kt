@@ -1201,6 +1201,20 @@ class ShellService(
         )
     }
 
+    override fun setDisplaySurface(displayId: Int, surface: Surface): Boolean {
+        val vd = synchronized(displays) { displays[displayId] } ?: return false
+        return runCatching { vd.surface = surface; true }.getOrDefault(false)
+    }
+
+    /** 用户在 Copilot 屏的实时画面上点按:逐个事件转给这块屏(只限自己建的屏,单指)。 */
+    override fun injectTouch(displayId: Int, action: Int, x: Int, y: Int, downTime: Long): Boolean {
+        if (!ownDisplay(displayId) || action !in TOUCH_ACTIONS) return false
+        val props = MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_FINGER }
+        val coords = MotionEvent.PointerCoords().apply { this.x = x.toFloat(); this.y = y.toFloat(); pressure = 1f; size = 1f }
+        val e = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, 1, arrayOf(props), arrayOf(coords), 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+        return try { inject(e, displayId) } finally { e.recycle() }
+    }
+
     override fun injectTwoFingerStroke(displayId: Int, xs: IntArray, ys: IntArray, times: LongArray): Boolean {
         val n = times.size
         if (!ownDisplay(displayId) || n !in 2..STROKE_MAX_POINTS || xs.size != 2 * n || ys.size != 2 * n ||
@@ -1699,6 +1713,7 @@ class ShellService(
         private const val INJECT_MODE_WAIT_FOR_RESULT = 1 // InputManager.INJECT_INPUT_EVENT_MODE_WAIT_FOR_RESULT
         private const val INJECT_MODE_WAIT_FOR_FINISH = 2 // InputManager.INJECT_INPUT_EVENT_MODE_WAIT_FOR_FINISH
         private const val VIRTUAL_KEYBOARD = -1 // KeyCharacterMap.VIRTUAL_KEYBOARD
+        private val TOUCH_ACTIONS = setOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL)
         private const val USER_CURRENT = -2 // UserHandle.USER_CURRENT
         // WindowConfiguration.ACTIVITY_TYPE_*:桌面、最近任务、助理等是别的种类
         private const val ACTIVITY_TYPE_UNDEFINED = 0

@@ -564,6 +564,13 @@ class CopilotOverlay(private val service: ScreenAccessibility, private val sessi
     /** Out of the picture for a screenshot of the user's screen (the window stays, so nothing jumps). */
     fun hide(hidden: Boolean) { root.alpha = if (hidden) 0f else 1f }
 
+    /** Back on top of a window added after it (the live view of Copilot's display at a handover). */
+    fun raise() {
+        if (!attached || closed) return
+        runCatching { manager.removeViewImmediate(root); manager.addView(root, params) }
+            .onFailure { attached = false; close() }
+    }
+
     fun close() {
         if (current === this) current = null
         if (closed) return

@@ -54,6 +54,7 @@ object PhoneRuntime {
     private fun engine(context: Context): PhoneEngine = control ?: synchronized(this) {
         control ?: PhoneEngine(AndroidDevicePort(context.applicationContext,
             hidePanel = { hidden -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { CopilotOverlay.current?.hide(hidden) } },
+            raisePanel = { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { CopilotOverlay.current?.raise() } },
             onClosed = { onUserScreen ->
                 CopilotService.stop(context)
                 // Copilot was working on the user's screen: the task goes on in the chat, so show it.
