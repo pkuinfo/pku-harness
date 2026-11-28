@@ -1,7 +1,7 @@
 /**
  * Debug builds only: trust user-installed CAs (and keep cleartext for Metro), so a proxy such as
- * ProxyPin can decrypt the app's own HTTPS while we debug campus protocols. Release builds get no
- * network security config at all (system CAs only, no cleartext), so this never ships.
+ * ProxyPin can decrypt the app's own HTTPS while we debug campus protocols. Release builds use
+ * the main config (with-campus-cleartext.js: system CAs, cleartext only to 校医院), so this never ships.
  *
  * Writes android/app/src/debug/res/xml/network_security_config.xml and points the debug
  * manifest at it. https://developer.android.com/privacy-and-security/security-config

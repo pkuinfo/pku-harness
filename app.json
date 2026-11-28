@@ -105,6 +105,7 @@
           "supportsRTL": false
         }
       ],
+      "./config-plugins/with-campus-cleartext",
       "./config-plugins/with-debug-user-ca",
       "./config-plugins/with-release-signing",
       [
