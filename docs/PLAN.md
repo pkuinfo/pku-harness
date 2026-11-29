@@ -353,7 +353,16 @@ doesn't keep (the shop, the options).
   the new picks; a stale page stops the replay instead of corrupting the route.
 - [x] Phase 1b (native): what the user taps during a handover (up to the pay button) comes back as
   `userActions` and counts as their choice. Unit-tested; not yet checked on a device.
-- [ ] Phase 2 user facts, Phase 3 learned skills, Phase 4 session recall, Phase 5 decay.
+- [x] Phase 2 user facts (lean): the chat agent sees the user's Copilot habits as context data;
+  `/learn` (学习) saves up to three lasting preferences from the chat through the gated
+  `memory.remember`; corrections update memory in the same turn; stored memories that read as
+  instructions or secrets don't load. The "nudge every 8 turns" and a model-free `/learn` side
+  request from the design are not built.
+- [x] Phase 4 session recall: `sessions.search` (FTS5 trigram, bigram LIKE fallback), turns
+  written when they finish, deleted with the chat, backfilled once.
+- [x] Phase 5 decay: playbooks unused for 90 days are dropped. LLM consolidation of memories is
+  not built (the agent can merge on request).
+- [ ] Phase 3 learned skills (in progress).
 
 ## 主题乐园 · Theme park (2026-11-28)
 
