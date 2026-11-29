@@ -365,6 +365,8 @@ object PhoneRuntime {
         leftScreen = null
         val restarted = engine(context).handoff(id)
         handoffNote = note?.trim()?.take(200)?.ifEmpty { null }
+        // The user's own taps from here on are their choices (a reload brings Copilot back first).
+        if (!restarted) org.pkuinfo.harness.phone.platform.accessibility.HandoffTrace.start()
         return restarted
     }
 
@@ -386,9 +388,13 @@ object PhoneRuntime {
     suspend fun awaitHandback(id: String, timeoutMs: Long): Map<String, Any?> {
         val deadline = System.currentTimeMillis() + timeoutMs.coerceIn(0, 30 * 60_000L)
         while (true) {
-            val state = control?.state()?.takeIf { it.id == id } ?: return mapOf("handedBack" to false, "ended" to true)
+            val state = control?.state()?.takeIf { it.id == id } ?: run {
+                org.pkuinfo.harness.phone.platform.accessibility.HandoffTrace.take()
+                return mapOf("handedBack" to false, "ended" to true)
+            }
             if (!state.handedOver) return buildMap {
                 put("handedBack", true); put("ended", false)
+                put("userActions", org.pkuinfo.harness.phone.platform.accessibility.HandoffTrace.take())
                 leftScreen?.takeIf { it["sessionId"] == id }?.let { put("screen", it) }
             }
             if (System.currentTimeMillis() >= deadline) return mapOf("handedBack" to false, "ended" to false, "timedOut" to true)

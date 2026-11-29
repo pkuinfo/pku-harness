@@ -138,7 +138,7 @@ async function invokeNow(
     throw new ToolError(scrubShareLinks(nativeReason(error instanceof Error ? error.message : String(error))), 'failed');
   }
 
-  const turn = opts.turn ? { sessionId: opts.turn.sessionId, tainted: opts.turn.tainted, userAsked: opts.turn.userAsked, acceptsImages: opts.turn.acceptsImages } : undefined;
+  const turn = opts.turn ? { sessionId: opts.turn.sessionId, tainted: opts.turn.tainted, userAsked: opts.turn.userAsked, acceptsImages: opts.turn.acceptsImages, userText: opts.turn.userText } : undefined;
   if (opts.turn && isUntrusted(entry)) opts.turn.tainted = true;
 
   try {

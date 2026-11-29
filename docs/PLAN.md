@@ -343,6 +343,18 @@ doesn't keep (the shop, the options).
   harness). An approval or a handoff opens it, and it goes back to the user's choice once answered.
   Needs a device check.
 
+## Self-evolving agent (2026-11-29, design: docs/SELF-EVOLVING.md)
+
+- [x] Phase 1 Copilot playbooks: every run is traced and compiled (no model call) into the way it
+  went, the choices made and the dead ends; the next run of the same kind of task replays it on the
+  live screen (`copilot.replay`), with one prefilled question when the request leaves a saved
+  choice open. Learned routes on /copilot with a switch. Verified on the emulator with a shop test
+  app: first run 22 s to the order page, repeat 9 s of taps; a choice swap (中杯去冰) replays with
+  the new picks; a stale page stops the replay instead of corrupting the route.
+- [x] Phase 1b (native): what the user taps during a handover (up to the pay button) comes back as
+  `userActions` and counts as their choice. Unit-tested; not yet checked on a device.
+- [ ] Phase 2 user facts, Phase 3 learned skills, Phase 4 session recall, Phase 5 decay.
+
 ## 主题乐园 · Theme park (2026-11-28)
 
 - [x] The user restyles the app by asking (as DeepSeek Harness's creator mode overrides theme

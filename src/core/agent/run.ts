@@ -160,7 +160,7 @@ async function runTurn(sid: string, text: string, attachments: AttachmentPart[])
   // Taint gate (§5.7): set once the agent reads third-party content in this turn; memory saved
   // after that waits for the user's approval.
   // acceptsImages: a tool may show this model an image (Copilot's opt-in screenshots, tool-images.ts).
-  const taint = { sessionId: sid, tainted: false, userAsked: asksToRemember(text), acceptsImages: acceptsImages(providerId, modelName) };
+  const taint = { sessionId: sid, tainted: false, userAsked: asksToRemember(text), acceptsImages: acceptsImages(providerId, modelName), userText: text.slice(0, 2000) };
 
   // No step limit: a turn runs until the model answers, the user stops it, or it fails. Its
   // context stays bounded instead: past the context budget after a step that called tools, stop,
