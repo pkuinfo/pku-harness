@@ -40,10 +40,45 @@ class PhoneActionPolicyTest {
     @Test fun everyTapOnAPaymentSheetRequiresTheMoneyGate() {
         val amount = DeviceElement("@e2", "text", "实付 ¥23.50", listOf(100, 100, 900, 200))
         val method = DeviceElement("@e3", "text", "选择支付方式", listOf(100, 300, 900, 400))
+        val pay = DeviceElement("@e4", "button", "确认支付", listOf(100, 1700, 900, 1800), clickable = true)
         for (label in listOf("支付宝", "微信支付", "确认支付")) {
             val target = button(label)
-            assertEquals(PhoneEffect.MONEY, policy.assess(frame(target, amount, method), target))
+            assertEquals(label, PhoneEffect.MONEY, policy.assess(frame(target, amount, method, pay), target))
         }
+    }
+
+    private fun text(key: String, label: String, top: Int) = DeviceElement(key, "text", label, listOf(100, top, 900, top + 80))
+    private fun entry(key: String, label: String, top: Int) = DeviceElement(key, "button", label, listOf(100, top, 900, top + 80), clickable = true)
+
+    @Test fun walletPagesAndTheirEntriesAreOrdinaryTaps() {
+        // WeChat 我 → 服务: entries open other pages; nothing here pays.
+        val service = listOf(entry("@s1", "收付款", 200), entry("@s2", "钱包", 400), text("@s3", "零钱 ¥128.50", 500),
+            text("@s4", "银行卡", 600), entry("@s5", "微信支付分", 800), entry("@s6", "手机充值", 1200), entry("@s7", "账单", 1400),
+            entry("@s8", "去付款 ¥18.00", 1600))
+        for (target in service.filter { it.clickable && it.key != "@s8" }) {
+            assertEquals(target.text, PhoneEffect.WRITE, policy.assess(frame(*service.toTypedArray()), target))
+        }
+        // A pay button on such a page is still the user's.
+        assertEquals(PhoneEffect.MONEY, policy.assess(frame(*service.toTypedArray()), service.last()))
+        // Alipay home and 我的: 支付宝 and amounts everywhere, but only navigation.
+        val alipay = listOf(text("@a1", "支付宝", 100), entry("@a2", "扫一扫", 200), entry("@a3", "收付款", 200),
+            entry("@a4", "账单", 900), text("@a5", "余额 ¥56.20", 1000), entry("@a6", "余额宝", 1100), entry("@a7", "我的", 1900))
+        for (target in alipay.filter { it.clickable }) {
+            assertEquals(target.text, PhoneEffect.WRITE, policy.assess(frame(*alipay.toTypedArray()), target))
+        }
+    }
+
+    @Test fun billAndTopUpRecordsCanBeOpened() {
+        val rows = listOf(entry("@b1", "转账-来自张三 +50.00", 300), entry("@b2", "美团外卖 付款 -18.00", 450),
+            entry("@b3", "校园卡充值 -100.00", 600), entry("@b4", "零钱提现 -20.00", 750), text("@b5", "支付方式 零钱", 900))
+        for (target in rows.filter { it.clickable }) {
+            assertEquals(target.text, PhoneEffect.WRITE, policy.assess(frame(*rows.toTypedArray()), target))
+        }
+    }
+
+    @Test fun theRealWeChatPaySheetStillHandsOver() {
+        val sheet = listOf(text("@p1", "¥18.00", 900), text("@p2", "付款方式 零钱", 1100), entry("@p3", "支付", 1700))
+        for (target in sheet) assertEquals(target.text, PhoneEffect.MONEY, policy.assess(frame(*sheet.toTypedArray()), target))
     }
 
     @Test fun genericConfirmationOnAPaymentScreenIsNotTreatedAsNavigation() {

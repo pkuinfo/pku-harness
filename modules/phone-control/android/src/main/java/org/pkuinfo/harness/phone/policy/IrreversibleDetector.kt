@@ -112,6 +112,11 @@ object IrreversibleDetector {
     val TOTAL_LABELS = listOf("合计", "实付", "应付", "总计")
     /** 同屏有金额时,这些字说明是付款面板(付款方式、收银台、验密)。 */
     val PAY_SHEET_WORDS = listOf("支付方式", "付款方式", "支付宝", "银行卡", "收银台", "免密")
+    /**
+     * 整屏按付款面板算时只认这些:选付款方式、收银台。「支付宝」「银行卡」在钱包、服务页、账单上到处都是,
+     * 只在判同屏的「确认」「确定」时算上下文。
+     */
+    private val PAY_SHEET_METHOD_WORDS = listOf("支付方式", "付款方式", "收银台", "免密")
     /** 这几个字在普通页面上也常见(账户余额、登录密码):只在下半屏、同一区域有确认/支付一类按钮时才算付款面板。 */
     val WEAK_PAY_SHEET_WORDS = listOf("余额", "密码", "指纹", "零钱")
     /** 介绍付款方式的字样(商品页、规格面板上常见),不是付款动作,先去掉再判。 */
@@ -122,8 +127,14 @@ object IrreversibleDetector {
     private const val BOTTOM_REGION = 500
     private val PAY_SHEET_ENGLISH = Regex("(?<![A-Za-z0-9_])(pay|payment|checkout total)(?![A-Za-z0-9_])", RegexOption.IGNORE_CASE)
 
-    /** 先从名字里去掉,再判强词:付款方式的选项不是付款动作。 */
-    val EXCLUDED = listOf("支付宝", "支付方式", "支付设置")
+    /**
+     * 先从名字里去掉,再判强词:付款方式的选项不是付款动作;钱包、支付 App 里通往别处的入口
+     * (微信「服务」页的收付款、微信支付分、支付管理)也不是,真正付钱的是之后付款面板上的按钮。
+     */
+    val EXCLUDED = listOf("支付宝", "支付方式", "支付设置", "微信支付", "收付款", "支付分", "支付管理", "支付安全", "支付中心")
+
+    /** 带正负号的金额(「-18.00」「+50.00」):账单、零钱明细里的一条记录,不是按钮。 */
+    private val SIGNED_AMOUNT = Regex("(?:^|[^\\d.])[+\\-－][¥￥]?\\s*\\d+\\.\\d{2}(?!\\d)")
 
     /** 资源 ID 按 _ - . 和驼峰拆开后的单词;submit、post 不在这里(资源 ID 里太常见)。 */
     private val RESOURCE_WORDS: Map<String, IrrevAction> = mapOf(
@@ -354,6 +365,7 @@ object IrreversibleDetector {
     /** 短名字整体、或拼起来的名字的每一段里出现强词;先去掉付款方式一类的词。 */
     private fun strong(label: String): IrrevAction? {
         val folded = Hant.fold(label)
+        if (SIGNED_AMOUNT.containsMatchIn(folded)) return null
         for (p in listOf(folded) + folded.split(Regex("\\s+"))) {
             var t = p.filterNot(Char::isWhitespace).replace(PAYMENT_ADS, "")
             EXCLUDED.forEach { t = t.replace(it, "") }
@@ -402,6 +414,13 @@ object IrreversibleDetector {
      */
     private fun paySheet(shown: List<UiElement>, named: Boolean = false): Boolean {
         if (shown.any { e -> ORDER_CONTEXT.any { it in Hant.fold(e.name).filterNot(Char::isWhitespace) } }) return false
+        // 整屏按付款面板算,要有真正付钱的按钮(确认支付、立即付款、确认):钱包、账单、支付宝首页这些页面
+        // 也有「银行卡」「支付宝」和金额,但上面的每一下都只是查看,只有付款按钮才会真的扣钱
+        if (named && shown.none { b ->
+                b.clickable && top(b) >= BOTTOM_REGION && Hant.fold(b.name).filterNot(Char::isWhitespace).lowercase().let { n ->
+                    n.trimEnd { !it.isLetterOrDigit() } in GENERIC || matchName(b.name) == IrrevAction.pay
+                }
+            }) return false
         val bottomButton = shown.any { b ->
             b.clickable && top(b) >= BOTTOM_REGION && Hant.fold(b.name).filterNot(Char::isWhitespace).lowercase().let { n ->
                 n.trimEnd { !it.isLetterOrDigit() } in GENERIC || "支付" in n || "付款" in n
@@ -409,7 +428,7 @@ object IrreversibleDetector {
         }
         return shown.any { e ->
             val t = Hant.fold(e.name).filterNot(Char::isWhitespace).replace(PAYMENT_ADS, "")
-            PAY_SHEET_WORDS.any { it in t } ||
+            (if (named) PAY_SHEET_METHOD_WORDS else PAY_SHEET_WORDS).any { it in t } ||
                 (!named && (PAY_SHEET_ENGLISH.containsMatchIn(e.name) || listOf("支付", "付款").any { w -> occurrences(t, w).any { actionAt(t, w, it) } })) ||
                 (!named && bottomButton && top(e) >= BOTTOM_REGION && WEAK_PAY_SHEET_WORDS.any { it in t })
         }
