@@ -36,8 +36,8 @@ private const val PREVIEW_SHARE_MIN = 0.22f
 private const val PREVIEW_SHARE_MAX = 0.62f
 private const val PREFS = "copilot_overlay"
 private const val PREVIEW_SHARE_KEY = "previewShare"
-/** The task whose panel the user minimized; survives the panel being rebuilt. */
-@Volatile private var minimizedTask: String? = null
+/** The task whose panel the user opened; survives the panel being rebuilt. */
+@Volatile private var expandedTask: String? = null
 
 /** Harness-owned controls on the main display; the controlled apps remain on a separate display.
  * Non-focusable, content-sized windows leave the user's keyboard and outside touches alone.
@@ -66,31 +66,16 @@ class CopilotOverlay(private val service: ScreenAccessibility, private val sessi
         PixelFormat.TRANSLUCENT,
     ).apply { gravity = Gravity.TOP or Gravity.START; x = gap; y = size(R.dimen.copilot_overlay_touch) * 2; title = "Harness Copilot controls" }
     private var attached = false
-    // The full window by default; Minimize turns it into the ball, and tapping the ball brings it back.
-    // Kept per task across panel instances: the panel is rebuilt whenever the accessibility service
-    // rebinds (AccessibilityParking), and a minimized ball must not come back as the full window.
-    private var expanded = minimizedTask != sessionId
-        set(value) { field = value; minimizedTask = if (value) null else sessionId }
-    /**
-     * Harness itself is in front on the main display: chat already shows the task, so the window stays a ball.
-     * Starts true: a panel built over Recents or the shade stays a ball until a real app is in front.
-     */
-    private var inFront = true
-    /** The user tapped the ball while Harness was in front: open anyway until they leave Harness. */
-    private var openInFront = false
-    private fun open() = expanded && (!inFront || openInFront)
-    /**
-     * Null while system UI is on top (notification shade, Recents, the launcher in between): those
-     * pass over the current app and must not open or close the panel.
-     */
-    private fun harnessInFront(): Boolean? = runCatching {
-        // The topmost app window on the main display (windows come in z-order). Not "active": focus
-        // can sit on Copilot's own display, and the notification shade is a system window above it.
-        val top = service.windows.firstOrNull { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION }
-            ?.root?.packageName?.toString() ?: return@runCatching false
-        if (top == "com.android.systemui" || top == launcher) null else top == service.packageName
-    }.getOrDefault(null)
-    private val launcher = service.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)?.activityInfo?.packageName
+    // The ball by default: the task runs behind it while the user does their own things. Only the
+    // user changes it (tap the ball, Minimize), never which app is in front. The exceptions ask the
+    // user for something (an approval, a handoff): they open the panel, and it goes back to what the
+    // user had once they answer. Kept per task across panel instances: the panel is rebuilt whenever
+    // the accessibility service rebinds (AccessibilityParking).
+    private var expanded = expandedTask == sessionId
+        set(value) { field = value; expandedTask = if (value) sessionId else null }
+    /** What the user had before an approval or a handoff opened the panel; null when nothing did. */
+    private var userChoice: Boolean? = null
+    private fun open() = expanded
     private var closed = false
     private var busy = false
     private var rendered = ""
@@ -129,16 +114,12 @@ class CopilotOverlay(private val service: ScreenAccessibility, private val sessi
                     val handed = state["handedOver"] == true && !restoring
                     val approval = PhoneOverlayBridge.approval?.takeIf { it.sessionId == sessionId }
                     // A new approval opens the panel, so a minimized ball never leaves a task waiting unseen.
-                    if (approval != null && approval.id != lastApproval) { lastApproval = approval.id; expanded = true }
-                    // A handoff opens the panel too: it says what to do and holds the Done button. Also with
-                    // Harness in front: a page handed over in place is shown over Harness (DisplayMirror),
-                    // and the ball would otherwise stay closed on top of it.
-                    if (handed && !wasHanded) { expanded = true; openInFront = true }
-                    // Handed back (Done): over Harness it goes back to the ball, as before the handoff.
-                    if (!handed && wasHanded) openInFront = false
+                    if (approval != null && approval.id != lastApproval) { lastApproval = approval.id; ask() }
+                    // A handoff opens the panel too: it says what to do and holds the Done button.
+                    if (handed && !wasHanded) ask()
                     wasHanded = handed
-                    val front = harnessInFront() ?: inFront
-                    if (front != inFront) { inFront = front; if (!front) openInFront = false }
+                    // Answered (or handed back with Done): back to the ball or window the user had.
+                    if (approval == null && !handed) userChoice?.let { expanded = it; userChoice = null }
                     val activity = operationStatus()
                     val key = "${service.resources.configuration.uiMode}:$activity:${open()}:$paused:$handed:${PhoneRuntime.handoffNote}:$restoring:${approval?.id}:$busy:$error"
                     if (key != rendered && menu == null && !resizing) { rendered = key; render(paused, handed, approval) }
@@ -374,8 +355,14 @@ class CopilotOverlay(private val service: ScreenAccessibility, private val sessi
         root.post { if (attached && !closed) { clamp(); runCatching { manager.updateViewLayout(root, params) } } }
     }
 
+    /** Open the panel for something the user must answer, remembering what they had. */
+    private fun ask() {
+        if (userChoice == null) userChoice = expanded
+        expanded = true
+    }
+
     private fun toggle() {
-        if (open()) { expanded = false; openInFront = false } else { expanded = true; if (inFront) openInFront = true }
+        expanded = !expanded; userChoice = null
         rendered = ""
     }
 
@@ -481,7 +468,7 @@ class CopilotOverlay(private val service: ScreenAccessibility, private val sessi
         params.width = diameter
         val face = FrameLayout(ui).apply {
             contentDescription = listOf(service.getString(description), service.getString(R.string.copilot_open_panel)).joinToString(". ")
-            setOnClickListener { expanded = true; if (inFront) openInFront = true; rendered = "" }
+            setOnClickListener { expanded = true; userChoice = null; rendered = "" }
         }
         face.addView(ImageView(ui).apply {
             setImageDrawable(service.packageManager.getApplicationIcon(service.packageName))

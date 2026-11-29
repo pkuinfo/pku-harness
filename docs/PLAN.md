@@ -338,6 +338,10 @@ doesn't keep (the shop, the options).
 - [ ] To check on device: payment SDKs that refuse a virtual display (Meituan's cashier reported a
   parameter error there before) now run there at the user's pay tap. Not yet: two-finger gestures
   in the live view, and back gestures go to the app under it.
+- [x] Only the user changes the panel (2026-11-28, the user's rule): it starts as the ball and stays
+  what the user picked whichever app is in front (it used to open by itself when the user left PKU
+  harness). An approval or a handoff opens it, and it goes back to the user's choice once answered.
+  Needs a device check.
 
 ## 主题乐园 · Theme park (2026-11-28)
 

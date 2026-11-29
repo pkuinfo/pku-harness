@@ -94,7 +94,7 @@ class CopilotService : Service() {
                     // Held off on purpose while the user is in PKU harness; the next call turns it on.
                     accessibility == null && AccessibilityParking.heldForHost -> Unit
                     accessibility == null -> if (!AccessibilityParking.ensureOn(applicationContext)) stopControl(started)
-                    // Also in PKU harness, where the panel stays a ball (CopilotOverlay.inFront): without it
+                    // Also in PKU harness: without it
                     // the user saw no sign of the task there. Back on as a new service instance: a new panel.
                     overlay?.belongsTo(accessibility) != true -> withContext(Dispatchers.Main) {
                         overlay?.close()
