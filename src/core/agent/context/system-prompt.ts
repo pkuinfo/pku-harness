@@ -1,9 +1,11 @@
+import { docPlugins } from '@/core/runtime/doc-plugins';
 import { services } from '@/core/runtime/invoke';
 import { pluginSettings } from '@/core/runtime/plugin-settings';
 import { registry } from '@/core/runtime/registry';
 import { resolveDynamic } from '@/core/runtime/types';
 
 import { byStability } from './assembly';
+import { loadableIndex } from './plugin-index';
 
 /**
  * Assemble the system prompt from a fixed core, the core plugins' instructions and a one-line
@@ -25,10 +27,8 @@ export function buildSystemPrompt() {
     .filter((p) => p.core && p.instructions)
     .map((p) => `### ${p.name} (${p.id})\n${resolveDynamic(p.instructions!, services)}`)
     .join('\n\n');
-  const loadable = usable
-    .filter((p) => !p.core && Object.keys(p.tools ?? {}).length > 0)
-    .map((p) => `- ${p.id}：${p.name}，${p.description}`)
-    .join('\n');
+  // Learned skills add one line each; stale ones (unused for 90 days) none (plugin-index.ts).
+  const loadable = loadableIndex(usable, docPlugins.skills.stale());
 
   return `你是 PKU harness，北京大学学生的校园生活助手，运行在学生自己的手机上。
 

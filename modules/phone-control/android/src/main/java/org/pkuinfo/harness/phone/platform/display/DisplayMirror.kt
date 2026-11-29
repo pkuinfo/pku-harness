@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.graphics.PixelFormat
 import android.view.Gravity
 import android.view.MotionEvent
+import org.pkuinfo.harness.phone.platform.accessibility.HandoffTrace
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.WindowManager
@@ -76,6 +77,9 @@ class DisplayMirror(
         touches.shutdown()
     }
 
+    private var downX = 0
+    private var downY = 0
+
     private fun forward(e: MotionEvent, viewWidth: Int, viewHeight: Int) {
         val action = when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> e.actionMasked
@@ -86,6 +90,20 @@ class DisplayMirror(
         val y = (e.y * agent.pixelHeight / viewHeight).toInt()
         val down = e.downTime
         val id = agent.displayId
-        if (!touches.isShutdown) touches.execute { runCatching { shell.injectTouch(id, action, x, y, down) } }
+        // A tap (not a scroll): what the user picks is learned (HandoffTrace). The label is read
+        // before the touch lands, while the button is still on the screen.
+        if (action == MotionEvent.ACTION_DOWN) { downX = x; downY = y }
+        val tap = action == MotionEvent.ACTION_UP && e.eventTime - down < TAP_MS &&
+            kotlin.math.abs(x - downX) < TAP_SLOP && kotlin.math.abs(y - downY) < TAP_SLOP && HandoffTrace.active
+        if (!touches.isShutdown) touches.execute {
+            if (tap) HandoffTrace.onTap(service, id, x, y)
+            runCatching { shell.injectTouch(id, action, x, y, down) }
+        }
+    }
+
+    private companion object {
+        const val TAP_MS = 600L
+        /** Display pixels a finger may move and still tap. */
+        const val TAP_SLOP = 40
     }
 }

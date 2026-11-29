@@ -62,6 +62,14 @@ export async function invokeTool(
   return invokeNow(id, rawInput, opts);
 }
 
+const MAX_TURN_CALLS = 100;
+
+/** The turn's successful calls so far (`TurnInfo.calls`), so a tool can check what was read first. */
+export function recordCall(turn: TurnInfo, tool: string, input: unknown) {
+  const calls = [...(turn.calls ?? []), { tool, input }];
+  turn.calls = calls.length > MAX_TURN_CALLS ? calls.slice(-MAX_TURN_CALLS) : calls;
+}
+
 /** Tail of each plugin's queue of serial calls. */
 const serialTails = new Map<string, Promise<unknown>>();
 
@@ -138,7 +146,7 @@ async function invokeNow(
     throw new ToolError(scrubShareLinks(nativeReason(error instanceof Error ? error.message : String(error))), 'failed');
   }
 
-  const turn = opts.turn ? { sessionId: opts.turn.sessionId, tainted: opts.turn.tainted, userAsked: opts.turn.userAsked, acceptsImages: opts.turn.acceptsImages, userText: opts.turn.userText } : undefined;
+  const turn = opts.turn ? { sessionId: opts.turn.sessionId, tainted: opts.turn.tainted, userAsked: opts.turn.userAsked, acceptsImages: opts.turn.acceptsImages, userText: opts.turn.userText, calls: opts.turn.calls?.slice() } : undefined;
   if (opts.turn && isUntrusted(entry)) opts.turn.tainted = true;
 
   try {
@@ -156,6 +164,7 @@ async function invokeNow(
       signal: opts.signal,
     });
     if (entry.def.effect !== 'read' || effect !== 'read') writeListeners.forEach((l) => l(entry.pluginId, id));
+    if (opts.turn) recordCall(opts.turn, entry.id, parsed.data);
     // Share links never reach the model or stored job results (docs/CLOUD.md §2.8); a screen
     // calling as the user may get its SecretLink objects back.
     return scrubOutput(out, { keepLinks: opts.actor === 'user' });

@@ -109,6 +109,7 @@ const host: HostServices = {
         tools: Object.entries(p.tools ?? {})
           .filter(([, tool]) => !tool.userOnly)
           .map(([name, tool]) => ({ name: toModelName(`${p.id}.${name}`), title: toolTitle(p, name, tool.title), effect: tool.effect })),
+        ...(p.skill ? { skill: true } : {}),
       };
     },
     marketplace: async (query) =>
@@ -124,6 +125,14 @@ const host: HostServices = {
       const d = docPlugins.get(id);
       return d ? { link: d.link, version: d.version, files: d.files } : null;
     },
+  },
+  skills: {
+    list: () => docPlugins.skills.list(),
+    save: (input) => docPlugins.skills.save(input),
+    remove: (id) => docPlugins.skills.remove(id),
+    review: (id, approve) => docPlugins.skills.review(id, approve),
+    rollback: (id) => docPlugins.skills.rollback(id),
+    used: (id) => docPlugins.skills.used(id),
   },
   remote: {
     install: async (input) => {

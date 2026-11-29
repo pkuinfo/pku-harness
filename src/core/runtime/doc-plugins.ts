@@ -1,4 +1,4 @@
-import { compilePlugin, declarations, fileUrl, fingerprintText, LinkError, loadDocument, PluginDocError, resolveLink, widens, type PluginDocument, type PublicFetch } from '@pku-harness/sdk';
+import { compilePlugin, declarations, fileUrl, fingerprintText, LinkError, loadDocument, PluginDocError, resolveLink, skillManifestIssues, widens, type PluginDocument, type PublicFetch, type SkillInfo } from '@pku-harness/sdk';
 import { bundledDocuments } from '@pku-harness/plugins';
 import * as Crypto from 'expo-crypto';
 
@@ -7,6 +7,7 @@ import { t as tNow } from '@/i18n';
 
 import { bundledUpgrade } from './bundled-upgrade';
 import { registry } from './registry';
+import { countUse, reviewSkill, rollbackSkill, saveSkill, skillInfo, type SkillMeta } from './skill-docs';
 
 /**
  * Plugin documents (docs/PLUGIN-LANGUAGE.md): `PLUGIN.md` folders installed by link, stored on
@@ -32,8 +33,10 @@ export type InstalledDoc = Version & {
   pinned?: boolean;
   /** The version before the last update (rollback). */
   previous?: Version;
-  /** A fetched update that asks for more access: waits for the user. */
+  /** A fetched update that asks for more access (or a skill change in a tainted turn): waits for the user. */
   pending?: Version;
+  /** A learned skill (docs/SELF-EVOLVING.md §4.3): instruction-only, written by the agent. */
+  skill?: SkillMeta;
 };
 
 export type DocPreview = {
@@ -105,6 +108,8 @@ function compile(d: InstalledDoc, doc: PluginDocument) {
 }
 
 async function register(d: InstalledDoc) {
+  // A new skill waiting for the user's approval isn't loadable yet.
+  if (d.skill?.status === 'pending') return;
   try {
     registry.register(compile(d, await parse(d.files)));
   } catch (e) {
@@ -228,6 +233,8 @@ export const docPlugins = {
       checkedAt: now,
       previous: prev && prev.hash !== p.hash ? { files: prev.files, hash: prev.hash, version: prev.version, decl: prev.decl } : prev?.previous,
       ...versionOf(p.doc, p.hash),
+      // A shared skill installed by link is managed like a learned one (screen, counter, decay).
+      ...(p.doc.manifest.skill && !skillManifestIssues(p.doc.manifest).length ? { skill: prev?.skill ?? { status: 'active' as const, uses: 0, createdAt: now } } : {}),
     };
     docs = [...docs.filter((x) => x.id !== d.id), d];
     await save();
@@ -299,5 +306,60 @@ export const docPlugins = {
     if (!d) return;
     d.pinned = pinned;
     await save();
+  },
+
+  /** Learned skills (HostServices.skills); `stale` feeds the system prompt's index. */
+  skills: {
+    list: (): SkillInfo[] => docs.map((d) => skillInfo(d, Date.now())).filter((x): x is SkillInfo => !!x),
+    stale: (): Set<string> => new Set(docs.filter((d) => skillInfo(d, Date.now())?.status === 'stale').map((d) => d.id)),
+    async save(input: { id: string; files: Record<string, string>; status: 'active' | 'pending'; note?: string }): Promise<SkillInfo> {
+      const doc = await parse(input.files);
+      const issues = skillManifestIssues(doc.manifest);
+      if (doc.manifest.id !== input.id) issues.push('PLUGIN.md › id: does not match');
+      if (issues.length) throw new PluginDocError(issues);
+      const cur = docs.find((d) => d.id === input.id);
+      if (cur && !cur.skill) throw new Error(tNow('app.plugins.doc.idTaken', { id: input.id, name: cur.id }));
+      const now = Date.now();
+      const next = versionOf(doc, await sha256(fingerprintText(doc.files)));
+      const base = { link: null, base: null, source: 'local' as const, verified: false, installedAt: now, checkedAt: now };
+      const d = saveSkill<InstalledDoc>(cur, next, { id: input.id, status: input.status, note: input.note, now, base });
+      docs = [...docs.filter((x) => x.id !== d.id), d];
+      await save();
+      await register(d);
+      return skillInfo(d, now)!;
+    },
+    async remove(id: string): Promise<boolean> {
+      const d = docs.find((x) => x.id === id);
+      if (!d?.skill) return false;
+      docs = docs.filter((x) => x.id !== id);
+      await save();
+      registry.unregister(id);
+      return true;
+    },
+    async review(id: string, approve: boolean): Promise<SkillInfo | null> {
+      const d = docs.find((x) => x.id === id);
+      if (!d?.skill) return null;
+      const next = reviewSkill(d, approve, Date.now());
+      docs = next ? docs.map((x) => (x.id === id ? next : x)) : docs.filter((x) => x.id !== id);
+      await save();
+      if (next) await register(next);
+      return next ? skillInfo(next, Date.now()) : null;
+    },
+    async rollback(id: string): Promise<SkillInfo | null> {
+      const d = docs.find((x) => x.id === id);
+      if (!d?.skill) return null;
+      const next = rollbackSkill(d, Date.now());
+      docs = docs.map((x) => (x.id === id ? next : x));
+      await save();
+      await register(next);
+      return skillInfo(next, Date.now());
+    },
+    used(id: string) {
+      const d = docs.find((x) => x.id === id);
+      if (!d?.skill) return;
+      const next = countUse(d, Date.now());
+      docs = docs.map((x) => (x.id === id ? next : x));
+      void save();
+    },
   },
 };

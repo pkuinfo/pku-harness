@@ -351,8 +351,10 @@ doesn't keep (the shop, the options).
   choice open. Learned routes on /copilot with a switch. Verified on the emulator with a shop test
   app: first run 22 s to the order page, repeat 9 s of taps; a choice swap (中杯去冰) replays with
   the new picks; a stale page stops the replay instead of corrupting the route.
-- [x] Phase 1b (native): what the user taps during a handover (up to the pay button) comes back as
-  `userActions` and counts as their choice. Unit-tested; not yet checked on a device.
+- [x] Phase 1b (native): what the user taps in the live view during a handover (up to the pay
+  button) comes back as `userActions` and counts as their choice (the label under the finger, read
+  by DisplayMirror; accessibility click events don't arrive from the live view). Verified on the
+  emulator: picking 外送 during the handover made the next 老样子 replay tap 外送 itself.
 - [x] Phase 2 user facts (lean): the chat agent sees the user's Copilot habits as context data;
   `/learn` (学习) saves up to three lasting preferences from the chat through the gated
   `memory.remember`; corrections update memory in the same turn; stored memories that read as
@@ -362,7 +364,12 @@ doesn't keep (the shop, the options).
   written when they finish, deleted with the chat, backfilled once.
 - [x] Phase 5 decay: playbooks unused for 90 days are dropped. LLM consolidation of memories is
   not built (the agent can merge on request).
-- [ ] Phase 3 learned skills (in progress).
+- [x] Phase 3 learned skills: `memory.learnSkill / refineSkill / forgetSkill / skills` keep a
+  repeated or corrected multi-tool way as an instruction-only local PLUGIN.md (learned-text gate per
+  line, ≤30, pending after third-party content unless the user asked), one `<可加载插件>` line each
+  (none after 90 days unused), `plugins.use` counts uses; refine needs the skill read in the same
+  turn (`TurnInfo.calls`). Listed on AI 记忆 (approve, restore, delete). Unit-tested; not yet checked
+  on a device.
 
 ## 主题乐园 · Theme park (2026-11-28)
 
