@@ -47,7 +47,7 @@ export async function resetData() {
   await wipeCloud().catch(() => {});
   const db = await getDb();
   await db.withTransactionAsync(async () => {
-    for (const table of ['kv', 'messages', 'sessions', 'usage', 'widgets', 'jobs', 'todos', 'cache']) await db.execAsync(`DELETE FROM ${table}`);
+    for (const table of ['kv', 'messages', 'sessions', 'turns', 'usage', 'widgets', 'jobs', 'todos', 'cache']) await db.execAsync(`DELETE FROM ${table}`);
   });
   for (const key of ['ai.apiKey', 'campus.username', 'campus.password', 'campus.otpSecret'] as const) await secrets.delete(key).catch(() => {});
   for (const p of registry.providers()) await secrets.delete(`ai.${p.id}.apiKey`).catch(() => {});

@@ -12,6 +12,7 @@ import { gatherContext } from '@/core/agent/context/request-context';
 import { aiConfig } from './provider';
 import { stepReasoning } from './step-reasoning';
 import { registry } from '@/core/runtime/registry';
+import { forgetMessages, recordFinishedTurn } from '@/core/agent/recall';
 import { attachmentsOf, cutBefore, nextQueued, plainText, settleRunningTools, textOf, userText } from '@/core/agent/session/session-utils';
 import { sessions } from '@/core/agent/session/sessions';
 import { autoTitle } from '@/core/agent/session/title';
@@ -334,14 +335,14 @@ async function runTurn(sid: string, text: string, attachments: AttachmentPart[])
     if (signal.aborted) ended = 'stopped';
     await releaseRunResources(signal);
     if (controllers.get(sid) === controller) controllers.delete(sid);
-    finishTurn(sid, assistant.id, { turn, started, ended, error, produced, partial, model, providerId, modelName });
+    finishTurn(sid, assistant.id, { userId: userMsg.id, turn, started, ended, error, produced, partial, model, providerId, modelName });
   }
 }
 
 function finishTurn(
   sid: string,
   assistantId: string,
-  t: { turn: TurnMeta; started: number; ended: TurnMeta['ended']; error?: string; produced: ModelMessage[]; partial: string; model?: LanguageModel; providerId: string; modelName: string },
+  t: { userId: string; turn: TurnMeta; started: number; ended: TurnMeta['ended']; error?: string; produced: ModelMessage[]; partial: string; model?: LanguageModel; providerId: string; modelName: string },
 ) {
   const s = sessionStore.get(sid);
   if (!s) return; // deleted meanwhile
@@ -366,6 +367,7 @@ function finishTurn(
     steering: undefined,
   });
   sessionStore.touch(sid);
+  recordFinishedTurn(sid, after.messages, t.userId, assistantId);
   // A turn that ended over the budget (a long task that just finished, say) is compacted
   // now, not when the next message is sent.
   void compactIfIdle(sid);
@@ -501,6 +503,7 @@ export async function editAndResend(messageId: string, input: SendInput, opts: {
   const s = sessionStore.get(sid);
   if (!s) return;
   const cut = cutBefore(s.messages, s.history, messageId);
+  if (cut) forgetMessages(sid, s.messages.slice(cut.messages.length));
   sessionStore.patch(sid, { editing: undefined, draft: undefined, error: undefined, ...(cut ? { messages: cut.messages, history: cut.history } : null) });
   if (!text && !attachments.length) return;
   await startTurn(sid, text, attachments);

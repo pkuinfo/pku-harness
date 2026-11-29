@@ -1,5 +1,7 @@
 import * as SQLite from 'expo-sqlite';
 
+import { ensureSearchIndex } from '@/core/agent/recall/turns';
+
 import { migrations } from './migrations';
 
 let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
@@ -11,6 +13,7 @@ export function getDb(): Promise<SQLite.SQLiteDatabase> {
       const db = await SQLite.openDatabaseAsync('harness.db');
       await db.execAsync('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
       await migrate(db);
+      await ensureSearchIndex(db).catch((e) => console.warn('session search index failed', e));
       return db;
     })();
   }

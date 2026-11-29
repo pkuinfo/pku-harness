@@ -3,6 +3,7 @@ import * as Crypto from 'expo-crypto';
 import { useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 
+import { forgetSession } from '@/core/agent/recall';
 import { getDb } from '@/core/store/db';
 import { kv } from '@/core/store/kv';
 import { t } from '@/i18n';
@@ -451,6 +452,7 @@ export const sessionStore = {
     const db = await getDb();
     await db.runAsync('DELETE FROM sessions WHERE id = ?', id);
     await records.delete(id);
+    await forgetSession(id).catch(() => {});
     if (wasActive) {
       const next = sessionStore.list()[0]?.id;
       if (next) {

@@ -108,4 +108,23 @@ export const migrations: { version: number; sql: string }[] = [
       ALTER TABLE todos ADD COLUMN next_id TEXT;
     `,
   },
+  {
+    // Session recall (docs/SELF-EVOLVING.md §4.4): the text of each finished turn, for searching
+    // past chats. `grams` holds character bigrams for the LIKE fallback; an FTS5 index over `text`
+    // is added on top at startup when this SQLite build supports it (agent/recall/turns.ts).
+    version: 5,
+    sql: `
+      CREATE TABLE turns (
+        id INTEGER PRIMARY KEY,
+        session_id TEXT NOT NULL,
+        msg_id TEXT NOT NULL,
+        at INTEGER NOT NULL,
+        role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+        text TEXT NOT NULL,
+        grams TEXT NOT NULL,
+        UNIQUE (session_id, msg_id)
+      );
+      CREATE INDEX turns_at ON turns(at);
+    `,
+  },
 ];
