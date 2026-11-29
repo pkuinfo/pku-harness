@@ -2,7 +2,7 @@
   "expo": {
     "name": "PKU harness",
     "slug": "pku-harness",
-    "version": "1.0.32",
+    "version": "1.0.33",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "pkuharness",
@@ -32,7 +32,7 @@
       }
     },
     "android": {
-      "versionCode": 33,
+      "versionCode": 34,
       "adaptiveIcon": {
         "backgroundColor": "#07080A",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
