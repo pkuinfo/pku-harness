@@ -319,7 +319,7 @@ class PhoneEngineTest {
         assertEquals(1, device.calls)
     }
 
-    @Test fun submitRejectsNonFieldsSecretsAndPayment() = runBlocking {
+    @Test fun submitRejectsNonFieldsAndSecrets() = runBlocking {
         val device = FakeDevice()
         val engine = device.engine()
         val id = engine.begin(setOf("org.example.notes")).id
@@ -328,11 +328,6 @@ class PhoneEngineTest {
         device.frame = device.frame.copy(elements = listOf(device.frame.elements.single().copy(editable = true, secret = true)))
         snapshot = engine.observe(id)
         expectFailure(PhoneFailure.HANDOFF) { engine.assess(id, snapshot.snapshotId, "e1", submit = true) }
-        device.frame = device.frame.copy(elements = listOf(device.frame.elements.single().copy(secret = false)))
-        device.effect = PhoneEffect.MONEY
-        snapshot = engine.observe(id)
-        val approval = engine.assess(id, snapshot.snapshotId, "e1", submit = true)
-        expectFailure(PhoneFailure.HANDOFF) { engine.execute(id, PhoneAction.Submit, snapshot.snapshotId, "e1", approval) }
         assertEquals(0, device.calls)
     }
 
@@ -386,13 +381,13 @@ class PhoneEngineTest {
         engine.execute(id, PhoneAction.Tap, snapshot.snapshotId, "e1", approval)
         assertEquals(PhoneAction.TapAt(2, 5), device.performed)
         assertEquals(3, device.calls)
-        // A Pay button took its place: judged as it is now, so payment goes to the user.
+        // A Pay button took its place: judged as it is now, so the approved tap no longer matches.
         device.effectFor = { if (it.text == "Pay") PhoneEffect.MONEY else null }
         device.frame = device.frame.copy(elements = listOf(DeviceElement("node-1", "button", "Open", listOf(0, 0, 50, 50), clickable = true)))
         snapshot = engine.observe(id)
         approval = engine.assess(id, snapshot.snapshotId, "e1")
         device.frame = device.frame.copy(elements = listOf(DeviceElement("node-3", "button", "Pay", listOf(0, 0, 50, 50), clickable = true)))
-        expectFailure(PhoneFailure.HANDOFF) { engine.execute(id, PhoneAction.Tap, snapshot.snapshotId, "e1", approval) }
+        expectFailure(PhoneFailure.STALE) { engine.execute(id, PhoneAction.Tap, snapshot.snapshotId, "e1", approval) }
         assertEquals(3, device.calls)
     }
 
@@ -654,19 +649,21 @@ class PhoneEngineTest {
         assertEquals(2, device.calls)
     }
 
-    @Test fun paymentsAndUserScreenPromptsRequireHandoff() = runBlocking {
+    @Test fun paymentTapsAreNotBlockedButUserScreenPromptsRequireHandoff() = runBlocking {
+        // The model's instructions keep the pay button the user's; the engine does not refuse it.
         val device = FakeDevice().apply { effect = PhoneEffect.MONEY }
         val engine = device.engine()
         val id = engine.begin(setOf("org.example.notes")).id
         val observation = engine.observe(id)
         val approval = engine.assess(id, observation.snapshotId, "e1")
-        expectFailure(PhoneFailure.HANDOFF) { engine.execute(id, PhoneAction.Tap, observation.snapshotId, "e1", approval) }
+        engine.execute(id, PhoneAction.Tap, observation.snapshotId, "e1", approval)
+        val calls = device.calls
         device.frame = device.frame.copy(needsUser = true)
         val prompt = engine.observe(id)
         assertTrue(prompt.needsUser)
         assertTrue(prompt.targets.isEmpty())
         expectFailure(PhoneFailure.HANDOFF) { engine.execute(id, PhoneAction.Back, prompt.snapshotId) }
-        assertEquals(0, device.calls)
+        assertEquals(calls, device.calls)
     }
 
     // ---- Vision fallback: look + point actions
@@ -761,7 +758,7 @@ class PhoneEngineTest {
         engine.end(id)
     }
 
-    @Test fun pointsOnMoneyScreensOrPasswordFieldsAreRefused() = runBlocking {
+    @Test fun pointsOnPasswordFieldsAreRefused() = runBlocking {
         val device = FakeDevice()
         val engine = device.engine()
         val id = engine.begin(setOf("org.example.notes")).id
@@ -770,14 +767,16 @@ class PhoneEngineTest {
         device.effect = PhoneEffect.MONEY
         val money = engine.assessPoint(id, look.observation.snapshotId, 2, 2)
         assertEquals(PhoneEffect.MONEY, money.effect)
-        expectFailure(PhoneFailure.HANDOFF) { engine.execute(id, PhoneAction.TapAt(2, 2), look.observation.snapshotId, approved = money) }
+        // Not refused: paying is left to the model's instructions.
+        engine.execute(id, PhoneAction.TapAt(2, 2), look.observation.snapshotId, approved = money)
+        val calls = device.calls
         // Nothing observed under the point: at least WRITE.
         assertEquals(PhoneEffect.WRITE, engine.assessPoint(id, look.observation.snapshotId, 90, 190).effect)
         device.effect = PhoneEffect.WRITE
         device.frame = device.frame.copy(elements = listOf(device.frame.elements.single().copy(secret = true, editable = true)))
         val secret = engine.look(id)
         expectFailure(PhoneFailure.HANDOFF) { engine.assessPoint(id, secret.observation.snapshotId, 2, 2) }
-        assertEquals(0, device.calls)
+        assertEquals(calls, device.calls)
         engine.end(id)
     }
 
@@ -810,7 +809,7 @@ class PhoneEngineTest {
         engine.end(id)
     }
 
-    @Test fun aButtonWhoseTextTurnsIntoAPurchaseIsHandedToTheUser() = runBlocking {
+    @Test fun aButtonWhoseTextTurnsIntoAPurchaseNeedsANewApproval() = runBlocking {
         val device = FakeDevice()
         device.effectFor = { if (it.text.startsWith("立即购买")) PhoneEffect.MONEY else null }
         val countdown = DeviceElement("node-b", "button", "抢购倒计时 00:03", listOf(0, 150, 100, 190), resourceId = "buy", clickable = true)
@@ -821,10 +820,12 @@ class PhoneEngineTest {
         val approval = engine.assess(id, seen.snapshotId, "e2")
         assertEquals(PhoneEffect.WRITE, approval.effect)
         device.frame = device.frame.copy(elements = listOf(feed, countdown.copy(text = "立即购买 ¥99")))
-        expectFailure(PhoneFailure.HANDOFF) { engine.execute(id, PhoneAction.Tap, seen.snapshotId, "e2", approval) }
-        // Assessing it now says MONEY too, and that approval cannot be executed either.
-        expectFailure(PhoneFailure.HANDOFF) { engine.execute(id, PhoneAction.Tap, seen.snapshotId, "e2", engine.assess(id, seen.snapshotId, "e2")) }
+        expectFailure(PhoneFailure.STALE) { engine.execute(id, PhoneAction.Tap, seen.snapshotId, "e2", approval) }
         assertEquals(0, device.calls)
+        // Assessed again it says MONEY, and that approval runs: the engine blocks no payment.
+        val again = engine.assess(id, seen.snapshotId, "e2")
+        assertEquals(PhoneEffect.MONEY, again.effect)
+        engine.execute(id, PhoneAction.Tap, seen.snapshotId, "e2", again)
         engine.end(id)
     }
 
@@ -918,7 +919,7 @@ class PhoneEngineTest {
         engine.end(id)
     }
 
-    @Test fun aVanishedTargetOverAPaymentSpotIsHandedToTheUser() = runBlocking {
+    @Test fun aVanishedTargetOverAPaymentSpotNeedsANewApproval() = runBlocking {
         val device = FakeDevice()
         device.effectFor = { if (it.text == "Pay ¥99") PhoneEffect.MONEY else null }
         val engine = device.engine()
@@ -926,8 +927,8 @@ class PhoneEngineTest {
         val seen = engine.observe(id)
         val approval = engine.assess(id, seen.snapshotId, "e1")
         device.frame = device.frame.copy(elements = listOf(DeviceElement("node-p", "button", "Pay ¥99", listOf(0, 0, 999, 100), clickable = true)))
-        expectFailure(PhoneFailure.HANDOFF) { engine.execute(id, PhoneAction.Tap, seen.snapshotId, "e1", approval) }
-        expectFailure(PhoneFailure.HANDOFF) { engine.execute(id, PhoneAction.Tap, seen.snapshotId, "e1", engine.assess(id, seen.snapshotId, "e1")) }
+        expectFailure(PhoneFailure.STALE) { engine.execute(id, PhoneAction.Tap, seen.snapshotId, "e1", approval) }
+        assertEquals(0, device.calls)
         // A password field now under the old centre is the user's.
         device.effectFor = null
         device.frame = device.frame.copy(elements = listOf(DeviceElement("node-pw", "edit", "", listOf(0, 0, 999, 100), editable = true, secret = true)))

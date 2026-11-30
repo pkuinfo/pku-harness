@@ -187,7 +187,6 @@ class PhoneEngine(private val device: DevicePort, private val policy: ActionPoli
                     if (action is PhoneAction.TypeAt && action.text.length > 10_000) fail(PhoneFailure.INVALID, "Text exceeds the input limit")
                     val (frame, at) = freshPoint(session, snapshotId, action.x, action.y)
                     val assessment = pointAssessment(frame, snapshotId!!, action.x, action.y, at)
-                    if (assessment.effect == PhoneEffect.MONEY) fail(PhoneFailure.HANDOFF, "Hand payment or purchase confirmation to the user")
                     // Only a change in what the tap does needs a new approval; the screen moving does not.
                     if (approved?.effect != assessment.effect) fail(PhoneFailure.STALE, "What this point does changed; assess it again")
                     dispatch = action.at(at.first, at.second)
@@ -220,7 +219,6 @@ class PhoneEngine(private val device: DevicePort, private val policy: ActionPoli
                                     fail(PhoneFailure.INVALID, "Choose an editable field and text within the input limit")
                                 val (x, y) = lastKnownPoint(frame, lost)
                                 val effect = policy.assessPoint(frame, x, y)
-                                if (effect == PhoneEffect.MONEY) fail(PhoneFailure.HANDOFF, "Hand payment or purchase confirmation to the user")
                                 // Only a change in what the tap does needs a new approval.
                                 if (action == PhoneAction.Tap && approved?.effect != effect) fail(PhoneFailure.STALE, "What this tap does changed; assess it again")
                                 dispatch = if (action is PhoneAction.Type) PhoneAction.TypeAt(x, y, action.text) else PhoneAction.TapAt(x, y)
@@ -240,7 +238,6 @@ class PhoneEngine(private val device: DevicePort, private val policy: ActionPoli
                                 // Effect from the current element; label as reviewed, so an in-place text
                                 // change still matches the approval but any change of effect does not.
                                 val assessment = PhoneAssessment(if (submit) policy.submit(frame, hit) else policy.assess(frame, hit), label(target(observation!!, ref!!)), frame.packageName, observation.snapshotId, ref, submit)
-                                if (assessment.effect == PhoneEffect.MONEY) fail(PhoneFailure.HANDOFF, "Hand payment or purchase confirmation to the user")
                                 if (approved != assessment) fail(PhoneFailure.STALE, "The approved action no longer matches the target; assess it again on the current screen")
                             }
                             is PhoneAction.SetProgress -> {

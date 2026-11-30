@@ -195,16 +195,21 @@ object PhoneRuntime {
 
     private suspend fun assessTarget(id: String, snapshotId: String, ref: String, submit: Boolean): Map<String, Any?> {
         val assessment = checkNotNull(control) { "Start a phone session first" }.assess(id, snapshotId, ref, submit)
-        check(assessment.effect != PhoneEffect.MONEY) { "Hand payment or purchase confirmation to the user" }
-        return mapOf("effect" to assessment.effect.name.lowercase(),
+        return mapOf("effect" to wireEffect(assessment.effect), "payment" to (assessment.effect == PhoneEffect.MONEY),
             "target" to mapOf("label" to assessment.label.take(240), "context" to (assessment.packageName ?: "")))
     }
+
+    /**
+     * Copilot never blocks a tap for money: the model's instructions keep the real pay button the
+     * user's. A tap that looks like paying is approved like any other tap; `payment` only tells the
+     * host-side replay to stop there.
+     */
+    private fun wireEffect(effect: PhoneEffect) = if (effect == PhoneEffect.MONEY) "write" else effect.name.lowercase()
 
     /** Approval target for a point picked on a screenshot (Copilot's vision fallback). */
     suspend fun assessAt(id: String, snapshotId: String, x: Int, y: Int): Map<String, Any?> = trackOperation(id, "review") {
         val assessment = checkNotNull(control) { "Start a phone session first" }.assessPoint(id, snapshotId, x, y)
-        check(assessment.effect != PhoneEffect.MONEY) { "Hand payment or purchase confirmation to the user" }
-        mapOf("effect" to assessment.effect.name.lowercase(),
+        mapOf("effect" to wireEffect(assessment.effect), "payment" to (assessment.effect == PhoneEffect.MONEY),
             "target" to mapOf("label" to assessment.label, "context" to (assessment.packageName ?: "")))
     }
 
@@ -306,7 +311,7 @@ object PhoneRuntime {
             is PhoneAction.Point -> engine.assessPoint(id, requireNotNull(snapshotId) { "A screenshot snapshot is required" }, action.x, action.y)
             else -> null
         }?.also {
-            check(args["authorizedEffect"] == it.effect.name.lowercase()) { "The action no longer matches its approved permission" }
+            check(args["authorizedEffect"] == wireEffect(it.effect)) { "The action no longer matches its approved permission" }
         }
         val result = throughPanel(id) { engine.execute(id, action, snapshotId, ref, approval) }
         return mapOf("ok" to result.outcome.ok, "hint" to result.outcome.message,
