@@ -35,7 +35,10 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.SSLEngine
+import javax.net.ssl.X509ExtendedTrustManager
 import javax.net.ssl.X509TrustManager
+import java.net.Socket
 
 /**
  * HTTP client for PKU campus services (pku-harness docs/ARCHITECTURE.md §9).
@@ -331,11 +334,18 @@ class CampusHttpModule : Module() {
     }
   }
 
-  /** System trust store plus the bundled AlphaSSL CA 2025 intermediate as an extra anchor. */
+  /**
+   * System trust store plus the bundled AlphaSSL CA 2025 intermediate as an extra anchor.
+   *
+   * The combined manager must be hostname-aware (X509ExtendedTrustManager): release builds carry a
+   * per-domain network security config (config-plugins/with-campus-cleartext.js), and Android's
+   * system manager then refuses the two-argument checkServerTrusted outright, which surfaced as
+   * "Trust anchor for certification path not found" for every https campus host (1.0.32–1.0.35).
+   */
   private fun buildTrust(): Pair<SSLContext, X509TrustManager> {
     val systemTm = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).run {
       init(null as KeyStore?)
-      trustManagers.filterIsInstance<X509TrustManager>().first()
+      trustManagers.filterIsInstance<X509ExtendedTrustManager>().first()
     }
     val extra = CertificateFactory.getInstance("X.509")
       .generateCertificate(ByteArrayInputStream(ALPHASSL_CA_2025.trim().toByteArray())) as X509Certificate
@@ -345,17 +355,20 @@ class CampusHttpModule : Module() {
     }
     val extraTm = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).run {
       init(extraStore)
-      trustManagers.filterIsInstance<X509TrustManager>().first()
+      trustManagers.filterIsInstance<X509ExtendedTrustManager>().first()
     }
-    val combined = object : X509TrustManager {
+    fun <T> firstTrusted(system: () -> T, bundled: () -> T): T =
+      try { system() } catch (e: CertificateException) { bundled() }
+    val combined = object : X509ExtendedTrustManager() {
       override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) = systemTm.checkClientTrusted(chain, authType)
-      override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
-        try {
-          systemTm.checkServerTrusted(chain, authType)
-        } catch (e: CertificateException) {
-          extraTm.checkServerTrusted(chain, authType)
-        }
-      }
+      override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String, socket: Socket?) = systemTm.checkClientTrusted(chain, authType, socket)
+      override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String, engine: SSLEngine?) = systemTm.checkClientTrusted(chain, authType, engine)
+      override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) =
+        firstTrusted({ systemTm.checkServerTrusted(chain, authType) }, { extraTm.checkServerTrusted(chain, authType) })
+      override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String, socket: Socket?) =
+        firstTrusted({ systemTm.checkServerTrusted(chain, authType, socket) }, { extraTm.checkServerTrusted(chain, authType, socket) })
+      override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String, engine: SSLEngine?) =
+        firstTrusted({ systemTm.checkServerTrusted(chain, authType, engine) }, { extraTm.checkServerTrusted(chain, authType, engine) })
       override fun getAcceptedIssuers(): Array<X509Certificate> = systemTm.acceptedIssuers + extraTm.acceptedIssuers
     }
     val ssl = SSLContext.getInstance("TLS").apply { init(null, arrayOf(combined), null) }
