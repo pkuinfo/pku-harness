@@ -50,6 +50,8 @@ export const chat = {
     compactedExpand_one: '已压缩 {count} 条消息，展开摘要',
     compactedCollapse: '已压缩 {count} 条消息，收起摘要',
     compactedCollapse_one: '已压缩 {count} 条消息，收起摘要',
+    cleared: '上下文已清空 · AI 不再看到上面的 {count} 条消息',
+    cleared_one: '上下文已清空 · AI 不再看到上面的 {count} 条消息',
   },
   /** Counts shared by the composer, attachment chips and the live status. */
   count: {
@@ -289,6 +291,8 @@ export const chat = {
     exportFailed: '导出失败：{error}',
     untitled: '对话',
     compact: '压缩较早的对话，腾出上下文',
+    clear: '清空上下文：AI 忘掉这段对话，屏幕上仍保留',
+    nothingToClear: '还没有可以清空的内容',
     context: '查看上下文占用',
     model: '切换模型',
     memory: '查看 AI 记住了什么',
@@ -296,6 +300,8 @@ export const chat = {
     tasks: '查看定时任务和提醒',
     plugins: '管理插件',
     help: '列出所有命令',
+    resetLook: '恢复默认外观（颜色、背景、深浅色）',
+    lookReset: '已恢复默认外观',
     /** /export Markdown. */
     mdYou: '我',
     mdAssistant: '助手',

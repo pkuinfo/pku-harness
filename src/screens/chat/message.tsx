@@ -130,7 +130,7 @@ function EventRow({ message }: { message: ChatMessage }) {
   return (
     <View className="gap-2">
       {message.parts.map((p, i) =>
-        p.type === 'notice' ? <Notice key={i} part={p} /> : p.type === 'compaction' ? <CompactionMarker key={i} part={p} /> : null,
+        p.type === 'notice' ? <Notice key={i} part={p} /> : p.type === 'compaction' ? <CompactionMarker key={i} part={p} /> : p.type === 'cleared' ? <ClearedMarker key={i} part={p} /> : null,
       )}
     </View>
   );
@@ -147,6 +147,22 @@ function Notice({ part }: { part: Extract<ChatPart, { type: 'notice' }> }) {
         <Text variant="caption" tone={t.tone === 'muted' ? 'muted' : t.tone} align="center" className="shrink">
           {part.text}
         </Text>
+      </View>
+    </FadeIn>
+  );
+}
+
+/** "上下文已清空 · AI 不再看到上面的 12 条消息": the model forgot everything above this line. */
+function ClearedMarker({ part }: { part: Extract<ChatPart, { type: 'cleared' }> }) {
+  const t = useT();
+  return (
+    <FadeIn>
+      <View className="flex-row items-center gap-2 py-1" accessibilityRole="text">
+        <View className="h-[0.5px] flex-1 bg-edge" />
+        <Text variant="caption" tone="faint" align="center" className="shrink">
+          {t('chat.message.cleared', { count: part.clearedMessages })}
+        </Text>
+        <View className="h-[0.5px] flex-1 bg-edge" />
       </View>
     </FadeIn>
   );

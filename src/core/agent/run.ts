@@ -7,6 +7,7 @@ import { recordStep, type ToolCallUsage } from '@/core/usage';
 import { t as tr } from '@/i18n';
 
 import { installRunHooks, newId, sessionStore, type AttachmentPart, type ChatMessage, type ChatPart, type ChatState, type TurnMeta } from '@/core/agent/session/chat-store';
+import { applyPendingClear } from '@/core/agent/context/clear';
 import { capToolResultOutput, compactForOverflow, compactInTurn, contextBudget, isContextOverflowError, maybeCompact } from '@/core/agent/context/compaction';
 import { gatherContext } from '@/core/agent/context/request-context';
 import { aiConfig } from './provider';
@@ -368,6 +369,8 @@ function finishTurn(
   });
   sessionStore.touch(sid);
   recordFinishedTurn(sid, after.messages, t.userId, assistantId);
+  // The agent cleared the context during this turn (sessions__clear): it applies now, below the reply.
+  applyPendingClear(sid);
   // A turn that ended over the budget (a long task that just finished, say) is compacted
   // now, not when the next message is sent.
   void compactIfIdle(sid);

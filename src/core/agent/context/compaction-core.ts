@@ -294,7 +294,7 @@ function countCompacted(messages: ChatMessage[], at: number): number {
   let n = 0;
   for (let i = at - 1; i >= 0; i--) {
     const m = messages[i];
-    if (m.role === 'event' && m.parts.some((p) => p.type === 'compaction')) break;
+    if (m.role === 'event' && m.parts.some((p) => p.type === 'compaction' || p.type === 'cleared')) break;
     if (m.role !== 'event') n += 1;
   }
   return n;

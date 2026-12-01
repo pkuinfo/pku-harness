@@ -65,6 +65,12 @@ export const phoneService: PhoneService = {
     return unwrap(result);
   },
   preview: (id) => native().preview(id),
+  saveScreenshot: async () => {
+    const module = native();
+    // An OTA can reach an APK built before it existed.
+    if (typeof module.saveScreenshot !== 'function') throw new Error('This app version cannot take screenshots. Tell the user to update PKU harness.');
+    return unwrap(await module.saveScreenshot());
+  },
   readBrightness: async (id, signal) => {
     signal?.throwIfAborted();
     leases.claim(id, signal);

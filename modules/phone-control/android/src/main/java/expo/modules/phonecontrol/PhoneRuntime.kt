@@ -344,6 +344,48 @@ object PhoneRuntime {
             "requestedPercent" to change.requestedPercent, "verified" to change.verified)
     }
 
+    /**
+     * A screenshot of the user's screen (what they see now, without Copilot's floating panel), taken
+     * with the accessibility service's system screenshot API and saved to the gallery
+     * (Pictures/Screenshots) through MediaStore. Needs no Copilot task; the service, parked between
+     * tasks, is turned on for the shot and parked again when no task runs.
+     */
+    suspend fun saveScreenshot(context: Context): Map<String, Any?> {
+        fun failure(code: String, message: String) = mapOf("nativeError" to mapOf("code" to code, "message" to message))
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return failure("UNSUPPORTED", "Screenshots need Android 11 or later")
+        val bitmap = try {
+            AccessibilityParking.during {
+                requireAccessibility(context)
+                val panel = CopilotOverlay.current
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { panel?.hide(true) }
+                try {
+                    // One frame for the panel to leave the picture.
+                    if (panel != null) kotlinx.coroutines.delay(PANEL_SETTLE_MS)
+                    ScreenAccessibility.instance.value?.takeMainScreenshot()
+                } finally {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { panel?.hide(false) }
+                }
+            }
+        } catch (e: PhoneException) {
+            return failure(e.code.name, e.message ?: "Copilot's accessibility service is off")
+        } finally {
+            if (control?.state() == null) AccessibilityParking.park(context)
+        }
+        val image = when (bitmap) {
+            is ScreenAccessibility.MainShot.Ok -> bitmap.bitmap
+            ScreenAccessibility.MainShot.Secure -> return failure("SECURE", "The app on screen blocks screenshots")
+            is ScreenAccessibility.MainShot.Failed -> return failure("FAILED", "The system could not take the screenshot (error ${bitmap.code})")
+            null -> return failure("ACCESSIBILITY_OFF", OFF_MESSAGE)
+        }
+        return try {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { GallerySaver.savePng(context, image) }
+        } catch (e: Exception) {
+            failure("SAVE_FAILED", "Could not save the screenshot to the gallery: ${e.message}")
+        } finally {
+            image.recycle()
+        }
+    }
+
     private fun brightnessWire(value: DeviceBrightness): Map<String, Any?> = mapOf(
         "displayId" to value.displayId, "percent" to value.percent, "linear" to value.linear,
         "minimum" to value.minimum, "maximum" to value.maximum, "adaptive" to value.adaptive)

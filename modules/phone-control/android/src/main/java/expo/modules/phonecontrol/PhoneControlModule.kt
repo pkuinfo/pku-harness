@@ -190,6 +190,7 @@ class PhoneControlModule : Module() {
         AsyncFunction("execute") Coroutine { sessionId: String, operation: String, args: Map<String, Any?> ->
             result { withContext(Dispatchers.Default) { PhoneRuntime.execute(context, sessionId, operation, args) } }
         }
+        AsyncFunction("saveScreenshot") Coroutine { -> PhoneRuntime.saveScreenshot(context) }
         AsyncFunction("readBrightness") Coroutine { sessionId: String ->
             result { withContext(Dispatchers.Default) { PhoneRuntime.readBrightness(context, sessionId) } }
         }

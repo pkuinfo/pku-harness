@@ -9,6 +9,7 @@ import {
   getAppearance,
   getThemePreference,
   setAppearance,
+  setThemePreference,
   themes,
   type Appearance,
 } from '@/theme';
@@ -39,11 +40,7 @@ export const appearanceService: AppearanceService = {
     pruneBackdrops(next as Appearance);
     return { applied: true };
   },
-  reset: async () => {
-    setAppearance({});
-    pruneBackdrops({});
-    return { reset: true };
-  },
+  reset: async () => resetAppearance(),
   pickBackdropImage: async () => {
     const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1, exif: false });
     if (res.canceled || !res.assets[0]) return null;
@@ -59,6 +56,18 @@ export const appearanceService: AppearanceService = {
     return { uri: out.uri };
   },
 };
+
+/**
+ * Back to the default look, whatever was changed: built-in colours, no backdrop, light/dark
+ * following the system. The recovery for a broken or ugly theme (theme__reset, /reset-look);
+ * needs no model, so it works even when the theme makes the chat hard to read.
+ */
+export function resetAppearance(): { reset: true } {
+  setAppearance({});
+  setThemePreference('system');
+  pruneBackdrops({});
+  return { reset: true };
+}
 
 /** Delete backdrop pictures that [kept] no longer shows. */
 function pruneBackdrops(kept: Appearance) {

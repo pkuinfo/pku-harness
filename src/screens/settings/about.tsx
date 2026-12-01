@@ -19,6 +19,8 @@ import { useTheme } from '@/theme';
 const WEBSITE = 'https://pkuharness.com';
 const SOURCE = 'https://github.com/pkuinfo/pku-harness';
 const CONTRIBUTORS = `${SOURCE}/graphs/contributors`;
+const AUTHOR_GITHUB = 'https://github.com/wjsoj';
+const CLAUDE = 'https://claude.com';
 const CONTRIBUTORS_API = 'https://api.github.com/repos/pkuinfo/pku-harness/contributors?per_page=24';
 const AVATAR = 32;
 
@@ -119,17 +121,23 @@ export function AboutSettings() {
         </ListGroup>
       </FadeIn>
       <FadeIn index={3}>
+        <ListGroup title={t('app.settings.aboutAuthor')}>
+          <ListRow icon="person" title="@wjsoj" subtitle={t('app.settings.aboutAuthorHuman')} onPress={() => open(AUTHOR_GITHUB)} />
+          <ListRow icon="sparkles" title="Claude" subtitle={t('app.settings.aboutAuthorClaude')} onPress={() => open(CLAUDE)} />
+        </ListGroup>
+      </FadeIn>
+      <FadeIn index={4}>
         <ListGroup title={t('app.settings.aboutContributors')}>
           <Contributors />
         </ListGroup>
       </FadeIn>
-      <FadeIn index={4}>
+      <FadeIn index={5}>
         <ListGroup title={t('app.settings.aboutProject')}>
           <ListRow icon="globe" title={t('app.settings.aboutWebsite')} subtitle={website.replace('https://', '')} onPress={() => open(website)} />
           <ListRow icon="catalog" title={t('app.settings.aboutSource')} subtitle={SOURCE.replace('https://', '')} onPress={() => open(SOURCE)} />
         </ListGroup>
       </FadeIn>
-      <FadeIn index={5}>
+      <FadeIn index={6}>
         <ListGroup title={t('app.settings.aboutLegal')} footer={t('app.settings.aboutLicense')}>
           <ListRow icon="fileText" title={t('app.settings.terms')} onPress={() => router.push('/legal/terms')} />
           <ListRow icon="shield" title={t('app.settings.privacy')} onPress={() => router.push('/legal/privacy')} />

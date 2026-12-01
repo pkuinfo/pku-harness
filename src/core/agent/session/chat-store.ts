@@ -42,7 +42,9 @@ export type ChatPart =
   /** UI-only line from a command or the harness (never sent to the model). Lives in an 'event' message. */
   | { type: 'notice'; tone: 'info' | 'success' | 'warn' | 'error'; text: string; command?: string }
   /** Marker where history was compacted; the summary replaced older turns in the model's view only. */
-  | { type: 'compaction'; summary: string; compactedMessages: number; tokensBefore: number; tokensAfter: number; auto: boolean };
+  | { type: 'compaction'; summary: string; compactedMessages: number; tokensBefore: number; tokensAfter: number; auto: boolean }
+  /** Marker where the context was cleared (/clear): the model forgot everything above it. */
+  | { type: 'cleared'; clearedMessages: number };
 
 export type AttachmentPart = {
   type: 'attachment';

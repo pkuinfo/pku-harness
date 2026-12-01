@@ -1,5 +1,5 @@
 import { NativeModule, requireOptionalNativeModule } from 'expo';
-import type { PhoneApp, PhoneBrightness, PhoneBrightnessChange, PhoneLook, PhoneReadiness, PhoneResult, PhoneOperation, PhonePreview, PhoneSnapshot, PhoneTapAssessment } from '@pku-harness/sdk';
+import type { PhoneApp, PhoneBrightness, PhoneBrightnessChange, PhoneLook, PhoneReadiness, PhoneResult, PhoneOperation, PhonePreview, PhoneScreenshot, PhoneSnapshot, PhoneTapAssessment } from '@pku-harness/sdk';
 
 type NativeFailure = { nativeError: { code: string; message: string } };
 
@@ -17,6 +17,8 @@ declare class PhoneControlModule extends NativeModule<{ onControlStopped: (event
   begin(packages: string[]): Promise<{ sessionId: string; packages: string[] }>;
   allow(sessionId: string, packageName: string): Promise<{ sessionId: string; packages: string[] } | NativeFailure>;
   preview(sessionId: string): Promise<PhonePreview | null>;
+  /** The user's screen saved to the gallery. Missing on APKs before 1.0.37. */
+  saveScreenshot?(): Promise<PhoneScreenshot | NativeFailure>;
   readBrightness(sessionId: string): Promise<PhoneBrightness | NativeFailure>;
   setBrightness(sessionId: string, percent: number, adaptive: boolean | null): Promise<PhoneBrightnessChange | NativeFailure>;
   assessSubmit(sessionId: string, snapshotId: string, ref: string): Promise<PhoneTapAssessment | NativeFailure>;

@@ -6,6 +6,8 @@ import * as Clipboard from 'expo-clipboard';
 import { Share } from 'react-native';
 
 import { chatStore } from '@/core/agent/session/chat-store';
+import { clearContext } from '@/core/agent/context/clear';
+import { resetAppearance } from '@/core/appearance-service';
 import { compactNow } from '@/core/agent/context/compaction';
 import { regenerateLast } from '@/core/agent/run';
 import { sessions } from '@/core/agent/session/sessions';
@@ -142,6 +144,16 @@ export function builtinCommands(all: () => Command[]): Command[] {
         return done(t('chat.message.compacted', { count: r.compactedMessages, before: formatTokens(r.tokensBefore), after: formatTokens(r.tokensAfter) }), 'success');
       },
     },
+    {
+      name: 'clear',
+      icon: 'trash',
+      aliases: aliases('清空', '清空上下文', 'reset'),
+      description: t('chat.commands.clear'),
+      group: 'context',
+      idleOnly: true,
+      // The marker it adds is the feedback.
+      run: (_input, ctx) => (clearContext(ctx.sessionId) === 'empty' ? done(t('chat.commands.nothingToClear')) : done()),
+    },
     { name: 'context', icon: 'gauge', aliases: aliases('上下文'), description: t('chat.commands.context'), group: 'context', run: go('/context') },
     { name: 'model', icon: 'sparkles', aliases: aliases('模型'), description: t('chat.commands.model'), group: 'context', run: go('/model-picker') },
     { name: 'memory', icon: 'bolt', aliases: aliases('记忆'), description: t('chat.commands.memory'), group: 'context', run: go('/p/memory/memory') },
@@ -149,6 +161,17 @@ export function builtinCommands(all: () => Command[]): Command[] {
     // App
     { name: 'usage', icon: 'chart', aliases: aliases('用量', '统计', 'stats'), description: t('chat.commands.usage'), group: 'app', run: go('/usage') },
     { name: 'tasks', icon: 'alarm', aliases: aliases('任务', '提醒', 'reminders', 'schedule'), description: t('chat.commands.tasks'), group: 'app', run: go('/schedule') },
+    {
+      name: 'reset-look',
+      icon: 'undo',
+      aliases: aliases('恢复外观', '默认外观', 'default-look'),
+      description: t('chat.commands.resetLook'),
+      group: 'app',
+      run: () => {
+        resetAppearance();
+        return done(t('chat.commands.lookReset'), 'success');
+      },
+    },
     { name: 'plugins', icon: 'puzzle', aliases: aliases('插件'), description: t('chat.commands.plugins'), group: 'app', run: go('/plugins') },
     {
       name: 'help',
