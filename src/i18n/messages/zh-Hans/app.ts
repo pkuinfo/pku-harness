@@ -104,8 +104,6 @@ export const app = {
     aboutWebsite: '官方网站',
     aboutSource: '源代码',
     aboutAuthor: '作者',
-    aboutAuthorHuman: '发起并主导项目',
-    aboutAuthorClaude: 'Anthropic 的 AI · 共同设计与编写',
     aboutContributors: '贡献者',
     aboutStartedBy: '本项目由 @wjsoj 发起。',
     aboutPromise: '我们的承诺',
