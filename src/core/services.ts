@@ -1,4 +1,5 @@
 import { phoneService } from '@/core/phone/service';
+import { sendFeedback } from '@/core/feedback/client';
 import { awaitSmsCode } from '@/core/campus/sms';
 import { appearanceService } from '@/core/appearance-service';
 import { askClickWord } from '@/core/captcha/prompt';
@@ -75,6 +76,8 @@ const host: HostServices = {
   },
   // The app's own look (sdk appearance.ts): the theme plugin and Settings change it.
   appearance: appearanceService,
+  // Feedback to the maintainers, signed by this install's attested key (core/feedback/client.ts).
+  feedback: { send: (input) => sendFeedback(input) },
   crypto: {
     sha256: (text) => Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, text, { encoding: Crypto.CryptoEncoding.HEX }),
   },
