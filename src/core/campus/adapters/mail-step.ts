@@ -4,19 +4,46 @@ const ENTRY = 'https://mailh.qiye.163.com';
 
 const query = (url: string, name: string) => {
   const m = new RegExp(`[?&]${name}=([^&#]*)`).exec(url);
-  return m ? decodeURIComponent(m[1].replace(/\+/g, ' ')) : null;
+  if (!m) return null;
+  try {
+    return decodeURIComponent(m[1].replace(/\+/g, ' '));
+  } catch {
+    return m[1];
+  }
 };
 
 const absolute = (location: string, base: string) => (/^https?:\/\//i.test(location) ? location : `${/^https?:\/\/[^/]+/i.exec(base)?.[0] ?? ''}${location}`);
 
-/** What a login step's redirect means: the SMS page, signed in (sid + mail host), or a failure. */
-export function loginStep(location: string | null | undefined): { kind: 'sms'; url: string; account: string; mobile: string } | { kind: 'done'; sid: string; host: string } | { kind: 'failed' } {
-  if (!location) return { kind: 'failed' };
+/** NetEase's own login messages (login_util.js on mail.stu.pku.edu.cn), for when msgHl is missing. */
+const MESSAGES: Record<string, string> = {
+  'ERR.LOGIN.PASSERR': '用户名和密码不匹配',
+  'ERR.LOGIN.USERNOTEXIST': '该账号不存在，请确认账号',
+  'ERR.LOGIN.USERNOTEXIS': '该账号不存在，请确认账号',
+  'ERR.LOGIN.USERSTATUS': '该账号已被禁用或已删除，请联系管理员',
+  'ERR.LOGIN.USEREXP': '该账号已过期，请联系管理员',
+  'ERR.LOGIN.USRSEXP': '该账号已过期，请联系管理员',
+  'ERR.LOGIN.IPDENY': '登录失败，IP 在黑名单中',
+  'ERR.LOGIN.SYSTEMBUSY': '登录系统繁忙，请稍后再试',
+  'ERR.REQ.VERIFYCODE': '错误密码输入次数过多，请稍后再试',
+  'ERR.REQ.VERI': '错误密码输入次数过多，请稍后再试',
+};
+
+export type LoginStep =
+  | { kind: 'sms'; url: string; account: string; mobile: string }
+  | { kind: 'done'; sid: string; host: string }
+  | { kind: 'failed'; code: string | null; message: string | null };
+
+/**
+ * What a login step's redirect means: the SMS page, signed in (sid + mail host), or a failure.
+ * A failure goes back to the login page with `msg=ERR.LOGIN.…` and the server's own text in `msgHl`.
+ */
+export function loginStep(location: string | null | undefined): LoginStep {
+  if (!location) return { kind: 'failed', code: null, message: null };
   const url = absolute(location, ENTRY);
   if (url.includes('/static/login/sms/')) return { kind: 'sms', url, account: query(url, 'account_name') ?? '', mobile: query(url, 'mobile') ?? '' };
   const sid = query(url, 'sid');
   const host = /^https:\/\/([a-z0-9.-]+\.qiye\.163\.com)\//i.exec(url)?.[1];
   if (sid && host) return { kind: 'done', sid, host };
-  return { kind: 'failed' };
+  const code = query(url, 'msg') ?? query(url, 'errorType');
+  return { kind: 'failed', code, message: query(url, 'msgHl') || (code ? (MESSAGES[code] ?? null) : null) };
 }
-

@@ -14,8 +14,14 @@ describe('loginStep', () => {
   });
 
   test('anything else is a failed login', () => {
-    expect(loginStep(undefined)).toEqual({ kind: 'failed' });
-    expect(loginStep('https://mail.stu.pku.edu.cn/?errorType=460')).toEqual({ kind: 'failed' });
-    expect(loginStep('https://evil.example.com/x?sid=1')).toEqual({ kind: 'failed' });
+    expect(loginStep(undefined)).toEqual({ kind: 'failed', code: null, message: null });
+    expect(loginStep('https://mail.stu.pku.edu.cn/?errorType=460')).toEqual({ kind: 'failed', code: '460', message: null });
+    expect(loginStep('https://evil.example.com/x?sid=1')).toEqual({ kind: 'failed', code: null, message: null });
+  });
+
+  test('the server error code and its own message (captured 2026-12-02)', () => {
+    const loc = 'https://mail.stu.pku.edu.cn/?hl=zh_CN&webmailhost=mail.qiye.163.com&all_secure=1&ch=&msg=ERR.LOGIN.PASSERR&msgHl=%E8%B4%A6%E5%8F%B7%E6%88%96%E5%AF%86%E7%A0%81%E9%94%99%E8%AF%AF%EF%BC%8C%E8%AF%B7%E9%87%8D%E6%96%B0%E8%BE%93%E5%85%A5&from=bj';
+    expect(loginStep(loc)).toEqual({ kind: 'failed', code: 'ERR.LOGIN.PASSERR', message: '账号或密码错误，请重新输入' });
+    expect(loginStep('https://mail.stu.pku.edu.cn/?msg=ERR.LOGIN.USERNOTEXIST')).toEqual({ kind: 'failed', code: 'ERR.LOGIN.USERNOTEXIST', message: '该账号不存在，请确认账号' });
   });
 });

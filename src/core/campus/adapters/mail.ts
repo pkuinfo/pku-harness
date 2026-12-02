@@ -31,6 +31,7 @@ const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Geck
 const HEADERS = { 'user-agent': UA, 'accept-language': 'zh-CN,zh;q=0.9' };
 const SESSION_SECRET = 'campus.mail.session' as const;
 const DEVICE_SECRET = 'campus.mail.device' as const;
+const SERVER_DEVICE_SECRET = 'campus.mail.sdevice' as const;
 
 type MailSession = { sid: string; host: string; account: string };
 
@@ -60,9 +61,13 @@ async function deviceId() {
   return id;
 }
 
-async function preKey(id: string) {
-  const res = await campusFetch(MAIL, { url: `${ENTRY}/login/prelogin.jsp?uid=${encodeURIComponent(`${id}@${DOMAIN}`)}`, headers: HEADERS });
-  let j: { code?: number; data?: { modulus?: string; exponent?: string; rand?: string; pubid?: string; locked?: boolean; verify_code?: boolean } };
+/** The web page's key request (login_util.js): `sdid=1` + `_deviceId` make the server set `_sDeviceId`. */
+async function preKey(id: string, device: string) {
+  const res = await campusFetch(MAIL, {
+    url: `${ENTRY}/login/prelogin.jsp?uid=${encodeURIComponent(`${id}@${DOMAIN}`)}&code=&sdid=1&_deviceId=${device}`,
+    headers: { ...HEADERS, referer: 'https://mail.stu.pku.edu.cn/' },
+  });
+  let j: { code?: number; data?: { modulus?: string; exponent?: string; rand?: string; pubid?: string; locked?: boolean; verify_code?: boolean; _sDeviceId?: string } };
   try {
     j = JSON.parse(res.body.replace(/^[^(]*\(|\)\s*;?\s*$/g, ''));
   } catch {
@@ -72,7 +77,7 @@ async function preKey(id: string) {
   if (d?.locked) throw new Error('邮箱账号已被锁定，请稍后再试或在网页上处理');
   if (d?.verify_code) throw new Error('邮箱登录需要图形验证码：请先在 mail.stu.pku.edu.cn 网页登录一次，再回来重试');
   if (!d?.modulus || !d.exponent || !d.rand || !d.pubid) throw new Error(t('app.campus.errors.signInHttp', { service: serviceName('mail'), status: res.status }));
-  return d as { modulus: string; exponent: string; rand: string; pubid: string };
+  return d as { modulus: string; exponent: string; rand: string; pubid: string; _sDeviceId?: string };
 }
 
 async function sendSmsCode(account: string, mobile: string) {
@@ -86,16 +91,18 @@ async function sendSmsCode(account: string, mobile: string) {
 
 async function login(): Promise<MailSession> {
   const { username, password } = await credentials();
-  await resetSession(MAIL).catch(() => {});
+  // Keep the jar like a browser does: `_sDeviceId` in it is what makes this device trusted (no SMS).
   const device = await deviceId();
-  const key = await preKey(username);
+  const key = await preKey(username, device);
+  const serverDevice = cookieValue(MAIL, `${ENTRY}/`, '_sDeviceId') || key._sDeviceId || (await secrets.get(SERVER_DEVICE_SECRET).catch(() => null)) || '';
+  if (serverDevice) await secrets.set(SERVER_DEVICE_SECRET, serverDevice).catch(() => {});
   const encrypted = encryptPkcs1Hex(key.modulus, key.exponent, `${password}#${key.rand}`, (n) => Crypto.getRandomBytes(n));
   const res = await campusFetch(MAIL, {
     url: `${ENTRY}/login/domainEntLogin`,
     method: 'POST',
     followRedirects: false,
     headers: { ...HEADERS, 'content-type': FORM, origin: 'https://mail.stu.pku.edu.cn', referer: 'https://mail.stu.pku.edu.cn/' },
-    body: form({ pubid: key.pubid, passtype: '3', support_verify_code: '1', domain: DOMAIN, account_name: username, password: encrypted, verify_code: '', secure: '1', all_secure: '1', ch: '', _deviceId: device }),
+    body: form({ pubid: key.pubid, passtype: '3', support_verify_code: '1', domain: DOMAIN, account_name: username, password: encrypted, verify_code: '', secure: '1', all_secure: '1', ch: '', _deviceId: device, _sDeviceId: serverDevice }),
   });
   let step = loginStep(res.location);
   if (step.kind === 'sms') {
@@ -113,11 +120,20 @@ async function login(): Promise<MailSession> {
     step = loginStep(done.location);
     if (step.kind === 'sms') throw new Error('短信验证码不对或已过期，请重新登录');
   }
+  if (step.kind === 'failed') throw loginError(step);
   if (step.kind !== 'done') throw new Error(t('app.campus.errors.wrongPassword'));
   const uid = cookieValue(MAIL, `https://${step.host}/`, 'qiye_uid')?.replace(/^"|"$/g, '') || `${username}@${DOMAIN}`;
   session = { sid: step.sid, host: step.host, account: uid };
   await secrets.set(SESSION_SECRET, JSON.stringify(session)).catch(() => {});
   return session;
+}
+
+/** Say what the mail server said, so neither the user nor the model has to guess (it is not an app password). */
+function loginError(step: { code: string | null; message: string | null }) {
+  const said = step.message ? `邮箱服务器返回「${step.message}」${step.code ? `（${step.code}）` : ''}` : `邮箱登录失败${step.code ? `（${step.code}）` : ''}`;
+  if (step.code === 'ERR.LOGIN.PASSERR')
+    return new Error(`${said}。邮箱用的是学号和统一身份认证 (IAAA) 密码，不需要授权码。请到 mail.stu.pku.edu.cn 网页用同样的学号和密码试一次：网页也登不上，说明邮箱密码和 IAAA 不一致，到 its.pku.edu.cn 重设密码；网页能登上，就在设置里重新填一次校园账号密码。`);
+  return new Error(said);
 }
 
 function signIn() {
