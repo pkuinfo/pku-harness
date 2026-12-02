@@ -4,7 +4,7 @@ import { registerCampusService, serviceName } from '../account';
 import { credentials } from '../credentials';
 import { campusFetch, cookieValue, form, FORM, resetSession, type CampusResponse, type RequestOptions } from '../http';
 import { encryptPkcs1Hex } from '../rsa';
-import { askVerification } from '../verify';
+import { askVerification, VerificationUnavailable } from '../verify';
 
 import { loginStep } from './mail-step';
 
@@ -32,6 +32,9 @@ const HEADERS = { 'user-agent': UA, 'accept-language': 'zh-CN,zh;q=0.9' };
 const SESSION_SECRET = 'campus.mail.session' as const;
 const DEVICE_SECRET = 'campus.mail.device' as const;
 const SERVER_DEVICE_SECRET = 'campus.mail.sdevice' as const;
+/** The mailbox's own password, only when the server refuses the IAAA one (see `login`). */
+const PASSWORD_SECRET = 'campus.mail.password' as const;
+const PASSERR = 'ERR.LOGIN.PASSERR';
 
 type MailSession = { sid: string; host: string; account: string };
 
@@ -89,8 +92,47 @@ async function sendSmsCode(account: string, mobile: string) {
   return mobile;
 }
 
+class LoginRefused extends Error {
+  constructor(readonly step: { code: string | null; message: string | null }) {
+    super(step.message ?? step.code ?? 'login failed');
+  }
+}
+
+/**
+ * The mailbox usually takes the IAAA password, but not always: a student who moved on to a new ID
+ * (e.g. undergrad → grad) keeps the old mailbox, which answers to the new ID as an alias and keeps
+ * the old account's password (seen 2026-12-02). When the server refuses the IAAA password, ask
+ * for the mailbox password once, keep it in SecureStore and use it from then on.
+ */
 async function login(): Promise<MailSession> {
   const { username, password } = await credentials();
+  const own = await secrets.get(PASSWORD_SECRET).catch(() => null);
+  try {
+    return await attempt(username, own || password);
+  } catch (e) {
+    if (!(e instanceof LoginRefused)) throw e;
+    if (e.step.code !== PASSERR) throw loginError(e.step);
+    if (own) await secrets.delete(PASSWORD_SECRET).catch(() => {});
+    let typed: string | null;
+    try {
+      typed = await askVerification({ mode: 'password', sentTo: `${username}@${DOMAIN}`, service: serviceName('mail') });
+    } catch (err) {
+      if (err instanceof VerificationUnavailable) throw loginError(e.step);
+      throw err;
+    }
+    if (!typed) throw new Error(t('app.campus.errors.cancelled'));
+    let session: MailSession;
+    try {
+      session = await attempt(username, typed);
+    } catch (again) {
+      throw again instanceof LoginRefused ? loginError(again.step) : again;
+    }
+    await secrets.set(PASSWORD_SECRET, typed).catch(() => {});
+    return session;
+  }
+}
+
+async function attempt(username: string, password: string): Promise<MailSession> {
   // Keep the jar like a browser does: `_sDeviceId` in it is what makes this device trusted (no SMS).
   const device = await deviceId();
   const key = await preKey(username, device);
@@ -120,7 +162,7 @@ async function login(): Promise<MailSession> {
     step = loginStep(done.location);
     if (step.kind === 'sms') throw new Error('短信验证码不对或已过期，请重新登录');
   }
-  if (step.kind === 'failed') throw loginError(step);
+  if (step.kind === 'failed') throw new LoginRefused(step);
   if (step.kind !== 'done') throw new Error(t('app.campus.errors.wrongPassword'));
   const uid = cookieValue(MAIL, `https://${step.host}/`, 'qiye_uid')?.replace(/^"|"$/g, '') || `${username}@${DOMAIN}`;
   session = { sid: step.sid, host: step.host, account: uid };
@@ -131,8 +173,8 @@ async function login(): Promise<MailSession> {
 /** Say what the mail server said, so neither the user nor the model has to guess (it is not an app password). */
 function loginError(step: { code: string | null; message: string | null }) {
   const said = step.message ? `邮箱服务器返回「${step.message}」${step.code ? `（${step.code}）` : ''}` : `邮箱登录失败${step.code ? `（${step.code}）` : ''}`;
-  if (step.code === 'ERR.LOGIN.PASSERR')
-    return new Error(`${said}。邮箱用的是学号和统一身份认证 (IAAA) 密码，不需要授权码。请到 mail.stu.pku.edu.cn 网页用同样的学号和密码试一次：网页也登不上，说明邮箱密码和 IAAA 不一致，到 its.pku.edu.cn 重设密码；网页能登上，就在设置里重新填一次校园账号密码。`);
+  if (step.code === PASSERR)
+    return new Error(`${said}。邮箱不需要授权码：它用学号和邮箱密码登录，邮箱密码一般就是统一身份认证 (IAAA) 密码，换过学号的同学可能是旧账号的密码。下次打开邮箱时 App 会请用户输入 mail.stu.pku.edu.cn 网页上能登录的密码。`);
   return new Error(said);
 }
 
@@ -180,6 +222,7 @@ registerCampusService(MAIL, {
     session = null;
     loaded = true;
     await secrets.delete(SESSION_SECRET).catch(() => {});
+    await secrets.delete(PASSWORD_SECRET).catch(() => {});
     await resetSession(MAIL);
   },
 });
