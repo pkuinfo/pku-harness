@@ -269,6 +269,9 @@ jobs:
 
           $(cat "docs/releases/${{ needs.check.outputs.version }}.md" 2>/dev/null)
 
+          <details>
+          <summary>Verification and build details</summary>
+
           | | |
           |---|---|
           | versionCode | \`${{ needs.check.outputs.code }}\` |
@@ -283,6 +286,9 @@ jobs:
           Built by GitHub Actions from this tag's commit. Every release is signed with the same key:
           an install signed differently (e.g. a debug build from source) must be uninstalled first.
           Later JS and plugin updates arrive over the air, signed by the maintainers.
+          Every change in this version: https://github.com/${{ github.repository }}/commits/${TAG}
+
+          </details>
           EOF
           # The website offers a release's first asset as the main download: upload arm64 alone first.
           gh release create "$TAG" "dist/$FIRST" --title "PKU harness ${TAG}" --notes-file notes.md --verify-tag
