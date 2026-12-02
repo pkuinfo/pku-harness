@@ -99,10 +99,10 @@ class LoginRefused extends Error {
 }
 
 /**
- * The mailbox usually takes the IAAA password, but not always: a student who moved on to a new ID
- * (e.g. undergrad → grad) keeps the old mailbox, which answers to the new ID as an alias and keeps
- * the old account's password (seen 2026-12-02). When the server refuses the IAAA password, ask
- * for the mailbox password once, keep it in SecureStore and use it from then on.
+ * Sign in like the mail.stu.pku.edu.cn page: the bare student ID as account_name and the IAAA
+ * password (the `@stu.pku.edu.cn` suffix only goes into the key request, as the page does). If the
+ * server refuses the password anyway (e.g. someone changed it on the mail site), ask for the
+ * mailbox password once, keep it in SecureStore and use it from then on.
  */
 async function login(): Promise<MailSession> {
   const { username, password } = await credentials();
@@ -174,7 +174,7 @@ async function attempt(username: string, password: string): Promise<MailSession>
 function loginError(step: { code: string | null; message: string | null }) {
   const said = step.message ? `邮箱服务器返回「${step.message}」${step.code ? `（${step.code}）` : ''}` : `邮箱登录失败${step.code ? `（${step.code}）` : ''}`;
   if (step.code === PASSERR)
-    return new Error(`${said}。邮箱不需要授权码：它用学号和邮箱密码登录，邮箱密码一般就是统一身份认证 (IAAA) 密码，换过学号的同学可能是旧账号的密码。下次打开邮箱时 App 会请用户输入 mail.stu.pku.edu.cn 网页上能登录的密码。`);
+    return new Error(`${said}。邮箱不需要授权码：它用学号和邮箱密码登录，邮箱密码就是统一身份认证 (IAAA) 密码，除非在邮箱网页上改过。下次打开邮箱时 App 会请用户输入 mail.stu.pku.edu.cn 网页上能登录的密码。`);
   return new Error(said);
 }
 
