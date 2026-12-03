@@ -75,6 +75,12 @@ export function groupPlugins<T extends PluginLike>(plugins: readonly T[], keepEm
   return GROUPS.map((g) => ({ ...g, plugins: plugins.filter((p) => groupOf(p) === g.id) })).filter((g) => g.plugins.length > 0 || keepEmpty.includes(g.id));
 }
 
+/** Sort by the shown name: pinyin order for Chinese names, alphabetical for English ones. */
+export function sortByName<T>(items: readonly T[], name: (item: T) => string, locale: string): T[] {
+  const collator = new Intl.Collator(locale === 'en' ? 'en' : 'zh-Hans-CN', { sensitivity: 'base', numeric: true });
+  return [...items].sort((a, b) => collator.compare(name(a), name(b)));
+}
+
 /** Counts for the Settings entry: how many run, how many wait for the campus sign-in. */
 export function summarize(statuses: readonly PluginStatus[]) {
   return { on: statuses.filter(isRunning).length, signIn: statuses.filter((s) => s === 'signIn').length, total: statuses.length };

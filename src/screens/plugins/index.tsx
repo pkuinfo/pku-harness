@@ -17,7 +17,7 @@ import { duration, fonts, radius, spacing, typography, useTheme } from '@/theme'
 
 import { ActionCard } from './action-card';
 import { PluginCard } from './plugin-card';
-import { GROUP_TONE, groupPlugins, matches, summarize } from './status';
+import { GROUP_TONE, groupPlugins, matches, sortByName, summarize } from './status';
 import { usePluginEntries } from './use-plugin-status';
 import { transitions } from '@/theme/transitions';
 
@@ -43,14 +43,18 @@ export function PluginsScreen() {
   const cardWidth = Math.floor((inner - GAP * (columns - 1)) / columns);
 
   const searching = query.trim().length > 0;
-  const shown = entries.filter(({ plugin }) => matches(query, [pluginName(plugin, locale), plugin.name, pluginDescription(plugin, locale), plugin.id]));
+  const shown = sortByName(
+    entries.filter(({ plugin }) => matches(query, [pluginName(plugin, locale), plugin.name, pluginDescription(plugin, locale), plugin.id])),
+    ({ plugin }) => pluginName(plugin, locale),
+    locale,
+  );
   // Keep the remote section available for its add / marketplace actions.
   const groups = groupPlugins(
     shown.map((e) => ({ id: e.plugin.id, core: e.plugin.core, requires: e.plugin.requires, remote: e.plugin.remote, providers: e.plugin.providers, speech: e.plugin.speech, entry: e })),
     searching ? [] : ['remote'],
   );
   const { on, total } = summarize(entries.map((e) => e.status));
-  // Keep stable ordering across groups.
+  // Within each group the rows are in name order; keep the entrance stagger in that order too.
   const order = new Map(groups.flatMap((g) => g.plugins).map((p, i) => [p.id, i]));
   const layout = reduced ? undefined : transitions.layout;
 

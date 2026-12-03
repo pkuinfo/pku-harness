@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { columnsFor, groupOf, groupPlugins, matches, pluginStatus, summarize } from './status';
+import { columnsFor, groupOf, groupPlugins, matches, pluginStatus, sortByName, summarize } from './status';
 
 const on = { enabled: true, unavailable: false, signedIn: true };
 
@@ -53,4 +53,11 @@ test('columnsFor', () => {
   expect(columnsFor(360)).toBe(2);
   expect(columnsFor(500)).toBe(3);
   expect(columnsFor(728)).toBe(4);
+});
+
+describe('sortByName', () => {
+  test('orders Chinese names by pinyin and English names alphabetically', () => {
+    expect(sortByName(['学生邮箱', '课程', '树洞', '校园卡'], (n) => n, 'zh-Hans')).toEqual(['课程', '树洞', '校园卡', '学生邮箱']);
+    expect(sortByName(['Mail', 'card', 'Treehole', 'Course'], (n) => n, 'en')).toEqual(['card', 'Course', 'Mail', 'Treehole']);
+  });
 });
