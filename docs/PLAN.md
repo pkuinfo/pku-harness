@@ -382,3 +382,18 @@ doesn't keep (the shop, the options).
   apply / preset / photo / reset and five presets, all contrast-tested.
 - [ ] Not yet: the launcher icon (needs native alternate icons), fonts and corner radius, and a
   Settings screen with a preview; glass edges and the PKU brand moments keep their own colours.
+
+## Errors people can act on (2026-12-03)
+
+- [x] Network switches (VPN node, Wi-Fi ↔ data): model requests retry a connection that broke
+  before any answer (`src/core/agent/network-retry.ts`; expo/fetch throws a plain
+  `fetch failed: …` Error the AI SDK never retried), and a turn that broke before anything was
+  shown or any tool ran reconnects once.
+- [x] Failed turns show an error card by kind (`error-kind.ts`, `screens/chat/error-card.tsx`):
+  plain explanation, folded details, Retry, AI settings where that is the fix, Send to developers.
+  Verified on the emulator (refused connection → "Connection lost" card, dark and light, details,
+  feedback refused for the emulator's software key as designed).
+- [x] Root crash screen (`components/crash-screen.tsx`, expo-router ErrorBoundary). Not yet
+  triggered on a device.
+- [ ] Not yet: a stream that breaks mid-answer is not resumed (the card offers Retry); campus
+  service and plugin tool errors still show their own text.
