@@ -4,7 +4,7 @@ import { registerCampusService, serviceName } from '../account';
 import { credentials } from '../credentials';
 import { campusFetch, cookieValue, form, FORM, resetSession, type CampusResponse, type RequestOptions } from '../http';
 import { encryptPkcs1Hex } from '../rsa';
-import { askVerification, VerificationUnavailable } from '../verify';
+import { askVerification } from '../verify';
 
 import { loginStep } from './mail-step';
 
@@ -32,7 +32,7 @@ const HEADERS = { 'user-agent': UA, 'accept-language': 'zh-CN,zh;q=0.9' };
 const SESSION_SECRET = 'campus.mail.session' as const;
 const DEVICE_SECRET = 'campus.mail.device' as const;
 const SERVER_DEVICE_SECRET = 'campus.mail.sdevice' as const;
-/** The mailbox's own password, only when the server refuses the IAAA one (see `login`). */
+/** Where old builds kept a separately typed mailbox password; only deleted now (see `login`). */
 const PASSWORD_SECRET = 'campus.mail.password' as const;
 const PASSERR = 'ERR.LOGIN.PASSERR';
 
@@ -100,35 +100,17 @@ class LoginRefused extends Error {
 
 /**
  * Sign in like the mail.stu.pku.edu.cn page: the bare student ID as account_name and the IAAA
- * password (the `@stu.pku.edu.cn` suffix only goes into the key request, as the page does). If the
- * server refuses the password anyway (e.g. someone changed it on the mail site), ask for the
- * mailbox password once, keep it in SecureStore and use it from then on.
+ * password (the `@stu.pku.edu.cn` suffix only goes into the key request, as the page does). The
+ * mailbox password is the IAAA password, so the app never asks for another one.
  */
 async function login(): Promise<MailSession> {
   const { username, password } = await credentials();
-  const own = await secrets.get(PASSWORD_SECRET).catch(() => null);
+  // Builds up to 1.0.38 could keep a separately typed mailbox password; never use it again.
+  await secrets.delete(PASSWORD_SECRET).catch(() => {});
   try {
-    return await attempt(username, own || password);
+    return await attempt(username, password);
   } catch (e) {
-    if (!(e instanceof LoginRefused)) throw e;
-    if (e.step.code !== PASSERR) throw loginError(e.step);
-    if (own) await secrets.delete(PASSWORD_SECRET).catch(() => {});
-    let typed: string | null;
-    try {
-      typed = await askVerification({ mode: 'password', sentTo: `${username}@${DOMAIN}`, service: serviceName('mail') });
-    } catch (err) {
-      if (err instanceof VerificationUnavailable) throw loginError(e.step);
-      throw err;
-    }
-    if (!typed) throw new Error(t('app.campus.errors.cancelled'));
-    let session: MailSession;
-    try {
-      session = await attempt(username, typed);
-    } catch (again) {
-      throw again instanceof LoginRefused ? loginError(again.step) : again;
-    }
-    await secrets.set(PASSWORD_SECRET, typed).catch(() => {});
-    return session;
+    throw e instanceof LoginRefused ? loginError(e.step) : e;
   }
 }
 
@@ -175,8 +157,7 @@ async function attempt(username: string, password: string): Promise<MailSession>
 /** Say what the mail server said, so neither the user nor the model has to guess (it is not an app password). */
 function loginError(step: { code: string | null; message: string | null }) {
   const said = step.message ? `邮箱服务器返回「${step.message}」${step.code ? `（${step.code}）` : ''}` : `邮箱登录失败${step.code ? `（${step.code}）` : ''}`;
-  if (step.code === PASSERR)
-    return new Error(`${said}。邮箱不需要授权码：它用学号和邮箱密码登录，邮箱密码就是统一身份认证 (IAAA) 密码，除非在邮箱网页上改过。下次打开邮箱时 App 会请用户输入 mail.stu.pku.edu.cn 网页上能登录的密码。`);
+  if (step.code === PASSERR) return new Error(`${said}。邮箱用统一身份认证 (IAAA) 的学号和密码登录：请在 设置 → 校园账号 确认密码正确。`);
   return new Error(said);
 }
 

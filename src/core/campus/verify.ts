@@ -10,9 +10,8 @@ import { t } from '@/i18n';
 
 export type VerificationRequest = {
   id: number;
-  /** `password`: a service with its own password (student mail), asked once when the campus one is refused. */
-  mode: 'sms' | 'email' | 'otp' | 'password';
-  /** Where the code went, e.g. "138****1234" (sms / email); the account name for `password`. */
+  mode: 'sms' | 'email' | 'otp';
+  /** Where the code went, e.g. "138****1234" (sms / email). */
   sentTo?: string;
   /** Which service is signing in, for the prompt. */
   service: string;

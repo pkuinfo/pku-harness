@@ -11,17 +11,16 @@ import { shadows, spacing, useTheme } from '@/theme';
 import { haptics } from '@/utils/haptics';
 
 import { Button } from './button';
-import { Field, SecretField } from './field';
+import { Field } from './field';
 import { Icon } from './icon';
 import { Text } from './text';
 import { transitions } from '@/theme/transitions';
 
-const TITLE = { sms: 'chat.verification.titleSms', email: 'chat.verification.titleEmail', otp: 'chat.verification.titleOtp', password: 'chat.verification.titlePassword' } as const satisfies Record<VerificationRequest['mode'], string>;
+const TITLE = { sms: 'chat.verification.titleSms', email: 'chat.verification.titleEmail', otp: 'chat.verification.titleOtp' } as const satisfies Record<VerificationRequest['mode'], string>;
 
 /**
  * Asks for the second-factor code IAAA wants (any campus login, including background session
- * refreshes). The code goes straight to IAAA and is never stored. `password` mode asks for a
- * service's own password instead (student mail); the adapter keeps that one in SecureStore.
+ * refreshes). The code goes straight to IAAA and is never stored.
  */
 export function VerificationPrompt() {
   const req = useVerificationRequest();
@@ -92,8 +91,7 @@ function Card({ req }: { req: VerificationRequest }) {
     }
   };
 
-  const password = req.mode === 'password';
-  const valid = password ? code.length > 0 : /^\d{4,8}$/.test(code.trim());
+  const valid = /^\d{4,8}$/.test(code.trim());
   return (
     <View className="absolute inset-0" pointerEvents="box-none">
       <Animated.View entering={FadeIn} exiting={FadeOut} className="absolute inset-0" style={{ backgroundColor: c.scrim }} />
@@ -110,13 +108,13 @@ function Card({ req }: { req: VerificationRequest }) {
           </View>
           <View className="flex-1 gap-0.5">
             <Text variant="micro" tone="faint">
-              {t(password ? 'chat.verification.passwordEyebrow' : 'chat.verification.eyebrow', { service: req.service })}
+              {t('chat.verification.eyebrow', { service: req.service })}
             </Text>
             <Text variant="headline">{t(TITLE[req.mode])}</Text>
           </View>
         </View>
         <Text variant="callout" tone="muted">
-          {password ? t('chat.verification.passwordHint', { to: sentTo ?? '' }) : !sent ? (sentTo ? t('chat.verification.sendHintTo', { to: sentTo }) : t('chat.verification.sendHint')) : req.mode === 'otp' ? t('chat.verification.otpHint') : sentTo ? t('chat.verification.sentTo', { to: sentTo }) : t('chat.verification.sentToPhone')}
+          {!sent ? (sentTo ? t('chat.verification.sendHintTo', { to: sentTo }) : t('chat.verification.sendHint')) : req.mode === 'otp' ? t('chat.verification.otpHint') : sentTo ? t('chat.verification.sentTo', { to: sentTo }) : t('chat.verification.sentToPhone')}
         </Text>
         {!sent ? (
           <>
@@ -131,8 +129,7 @@ function Card({ req }: { req: VerificationRequest }) {
             </View>
           </>
         ) : null}
-        {password ? <SecretField value={code} onChangeText={setCode} placeholder={t('chat.verification.passwordPlaceholder')} autoFocus autoComplete="password" textContentType="password" error={error ?? undefined} /> : null}
-        {sent && !password ? <Field value={code} onChangeText={setCode} keyboardType="number-pad" placeholder={t(req.mode === 'otp' ? 'chat.verification.otpPlaceholder' : 'chat.verification.codePlaceholder')} autoFocus textContentType="oneTimeCode" autoComplete="sms-otp" error={error ?? undefined} /> : null}
+        {sent ? <Field value={code} onChangeText={setCode} keyboardType="number-pad" placeholder={t(req.mode === 'otp' ? 'chat.verification.otpPlaceholder' : 'chat.verification.codePlaceholder')} autoFocus textContentType="oneTimeCode" autoComplete="sms-otp" error={error ?? undefined} /> : null}
         {sent && req.mode === 'sms' && smsAutofillAvailable ? (
           <View className="flex-row items-center gap-1.5">
             <Icon name={autofilled ? 'check' : 'sparkles'} size={13} color={autofilled ? c.up : c.textMuted} />
@@ -152,7 +149,7 @@ function Card({ req }: { req: VerificationRequest }) {
             disabled={!valid}
             onPress={() => {
               haptics.success();
-              verification.answer(req.id, password ? code : code.trim());
+              verification.answer(req.id, code.trim());
             }}
             className="flex-2"
           />
