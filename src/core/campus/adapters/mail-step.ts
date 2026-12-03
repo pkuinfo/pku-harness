@@ -47,3 +47,19 @@ export function loginStep(location: string | null | undefined): LoginStep {
   const code = query(url, 'msg') ?? query(url, 'errorType');
   return { kind: 'failed', code, message: query(url, 'msgHl') || (code ? (MESSAGES[code] ?? null) : null) };
 }
+
+/**
+ * Request headers as the web client sends them (sirius-web, captured 2026-12-03). The js6 RPC
+ * answers in JSON only for `accept: application/json` exactly; any other Accept (even the usual
+ * browser list of JSON, text and any type) gets the same answer as XML. JSON bodies go as
+ * `application/json;charset=UTF-8`.
+ */
+export function webRequestHeaders(contentType: string | undefined, headers: Record<string, string> = {}) {
+  const rest = Object.fromEntries(Object.entries(headers).filter(([k]) => !/^(content-type|accept)$/i.test(k)));
+  const given = Object.entries(headers).find(([k]) => /^accept$/i.test(k))?.[1];
+  const type = contentType ?? Object.entries(headers).find(([k]) => /^content-type$/i.test(k))?.[1];
+  return {
+    contentType: type && /json/i.test(type) ? 'application/json;charset=UTF-8' : type,
+    headers: { ...rest, accept: given ?? 'application/json' },
+  };
+}

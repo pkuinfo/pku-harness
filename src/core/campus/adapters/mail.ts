@@ -6,7 +6,7 @@ import { campusFetch, cookieValue, form, FORM, resetSession, type CampusResponse
 import { encryptPkcs1Hex } from '../rsa';
 import { askVerification } from '../verify';
 
-import { loginStep } from './mail-step';
+import { loginStep, webRequestHeaders } from './mail-step';
 
 import { secrets } from '@/core/store/secrets';
 import { t } from '@/i18n';
@@ -182,12 +182,14 @@ async function mailRequest(req: RequestOptions, retried = false): Promise<Campus
   // The session host may change between sign-ins: plugins write paths, or any *.qiye.163.com URL.
   const url = raw.replace(/^https:\/\/[a-z0-9.-]+\.qiye\.163\.com\//i, `https://${s.host}/`);
   if (!url.startsWith(`https://${s.host}/`)) throw new Error('mail 服务只接受邮箱服务器 (*.qiye.163.com) 的地址');
+  const web = webRequestHeaders(req.contentType, req.headers);
   const res = await campusFetch(MAIL, {
     ...req,
     url: url.replace(MARKS.sid, encodeURIComponent(s.sid)).replace(MARKS.account, encodeURIComponent(s.account)),
     body: req.body?.replace(MARKS.sid, s.sid).replace(MARKS.account, s.account),
     followRedirects: false,
-    headers: { ...HEADERS, accept: 'application/json, text/plain, */*', origin: `https://${s.host}`, ...req.headers },
+    contentType: web.contentType,
+    headers: { ...HEADERS, origin: `https://${s.host}`, ...web.headers },
   });
   if (sessionLost(res)) {
     session = null;
