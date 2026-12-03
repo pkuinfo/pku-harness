@@ -35,6 +35,19 @@ export const chat = {
     hideStats: '隐藏回复统计',
   },
   /** Reply footer stats (§6.5): `Flash · 9.2s · 输入 12.4k（缓存 86%）· 输出 860`. */
+  turnError: {
+    network: { title: '网络连接断开了', body: 'AI 回复时网络发生了变化或中断（切换 VPN 节点就会这样），App 已经自动重连过。请检查网络后重试。' },
+    auth: { title: 'AI 服务不接受这个密钥', body: '这个模型的 API 密钥或登录信息不对，或者已经过期。请在 AI 设置里检查。' },
+    quota: { title: '余额不足', body: 'AI 服务提示这个账号的余额或额度用完了。请到服务商那里充值，或者换一个模型。' },
+    rateLimit: { title: '请求太频繁', body: 'AI 服务暂时限制了请求。请稍等片刻再重试。' },
+    model: { title: '模型不可用', body: 'AI 服务没有提供所选的模型。请在 AI 设置里换一个。' },
+    overflow: { title: '对话太长，超出了模型的上限', body: '压缩之后对话仍然放不下。请新建一个对话，或者重试让 App 再压缩一次。' },
+    server: { title: 'AI 服务出了问题', body: '服务商返回了服务器错误，通常是暂时的。请稍后重试。' },
+    setup: { title: '还没有设置 AI', body: '请在 AI 设置里选择模型并填写密钥，然后重试。' },
+    unknown: { title: '出了点问题', body: '这次回复没能完成。可以重试，或者把详情发给开发者。' },
+    settings: 'AI 设置',
+    report: '对话出错（{kind}），{provider} / {model}：\n{error}',
+  },
   caption: {
     input: '输入 {value}',
     inputCached: '输入 {value}（缓存 {pct}%）',

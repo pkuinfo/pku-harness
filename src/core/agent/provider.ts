@@ -10,6 +10,10 @@ import type { ReasoningEffort } from '@pku-harness/sdk';
 import { subscribeLocale, t } from '@/i18n';
 import { secrets, type SecretKey } from '@/core/store/secrets';
 
+import { withNetworkRetry } from './network-retry';
+
+const modelFetch = withNetworkRetry(expoFetch as unknown as typeof fetch);
+
 /**
  * Active model provider (docs/ARCHITECTURE.md §5). Providers come from plugins
  * (`PluginDef.providers`); this store remembers which one is active and the base URL / model
@@ -150,7 +154,8 @@ export async function getModel(providerId = saved.active): Promise<LanguageModel
     throw new Error(t('chat.agent.noKey'));
   }
   if (entry.def.auth === 'account' && !credential) throw new Error(t('chat.agent.signIn', { name: entry.def.name }));
-  return entry.def.createModel({ ...s, credential, fetch: expoFetch as unknown as typeof fetch }) as LanguageModel;
+  // A network switch (VPN node, Wi-Fi ↔ data) breaks pooled connections: retry those (network-retry.ts).
+  return entry.def.createModel({ ...s, credential, fetch: modelFetch }) as LanguageModel;
 }
 
 /**

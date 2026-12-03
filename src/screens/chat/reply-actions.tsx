@@ -6,7 +6,7 @@ import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { AgentOrbit } from '@/components/agent-orbit';
 import { Button, IconButton } from '@/components/button';
 import { Text } from '@/components/text';
-import type { ChatMessage, TurnMeta } from '@/core/agent/session/chat-store';
+import { useChatSelector, type ChatMessage, type TurnMeta } from '@/core/agent/session/chat-store';
 import { turnCaption } from '@/core/agent/session/session-utils';
 import { useT } from '@/i18n';
 import { haptics } from '@/utils/haptics';
@@ -35,7 +35,9 @@ export function ReplyActions({ message, last, onRegenerate }: { message: ChatMes
   }, [copied]);
 
   const meta = message.meta;
-  const ended = meta?.ended ? t(ENDED[meta.ended]) : null;
+  // The latest failed turn has the error card below it (error-card.tsx): don't say it twice.
+  const carded = useChatSelector((c) => !!c.error) && last && meta?.ended === 'error';
+  const ended = meta?.ended && !carded ? t(ENDED[meta.ended]) : null;
   if (!text && !last && !ended) return null;
   const hasStats = !!meta && (meta.durationMs != null || meta.inputTokens != null);
   const caption = hasStats ? turnCaption(meta, meta.providerId && meta.model ? safeLabel(meta.providerId, meta.model) : undefined, t) : '';
@@ -72,7 +74,7 @@ export function ReplyActions({ message, last, onRegenerate }: { message: ChatMes
         ) : null}
         {/* A finished reply offers a quiet ↻; one cut short says what happened and offers a
             labelled 重试, which is easier to find when something went wrong. */}
-        {last && onRegenerate && !ended ? <IconButton icon="refresh" label={t('chat.reply.regenerate')} variant="ghost" size={32} onPress={onRegenerate} /> : null}
+        {last && onRegenerate && !ended && !carded ? <IconButton icon="refresh" label={t('chat.reply.regenerate')} variant="ghost" size={32} onPress={onRegenerate} /> : null}
         {ended ? (
           <Text variant="caption" tone={meta?.ended === 'error' ? 'down' : 'faint'} className="ml-1">
             {ended}

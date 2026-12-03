@@ -27,6 +27,9 @@ import { radius, useTheme, useThemeName } from '@/theme';
 
 SplashScreen.preventAutoHideAsync();
 
+/** A screen that crashes while rendering shows a calm error page with retry and feedback. */
+export { CrashScreen as ErrorBoundary } from '@/components/crash-screen';
+
 export default function RootLayout() {
   const [fontsLoaded] = useFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold });
   const [ready, setReady] = useState(false);

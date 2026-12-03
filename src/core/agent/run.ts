@@ -8,6 +8,8 @@ import { t as tr } from '@/i18n';
 
 import { installRunHooks, newId, sessionStore, type AttachmentPart, type ChatMessage, type ChatPart, type ChatState, type TurnMeta } from '@/core/agent/session/chat-store';
 import { applyPendingClear } from '@/core/agent/context/clear';
+import { type ErrorKind, errorKind } from '@/core/agent/error-kind';
+import { isNetworkError } from '@/core/agent/network-retry';
 import { capToolResultOutput, compactForOverflow, compactInTurn, contextBudget, isContextOverflowError, maybeCompact } from '@/core/agent/context/compaction';
 import { gatherContext } from '@/core/agent/context/request-context';
 import { aiConfig } from './provider';
@@ -148,13 +150,19 @@ async function runTurn(sid: string, text: string, attachments: AttachmentPart[])
   };
   const assistant: ChatMessage = { id: newId(), role: 'assistant', parts: [], createdAt: Date.now() };
   const cur = sessionStore.get(sid)!;
-  sessionStore.patch(sid, { messages: [...cur.messages, userMsg, assistant], status: 'streaming', error: undefined, running: assistant.id });
+  sessionStore.patch(sid, { messages: [...cur.messages, userMsg, assistant], status: 'streaming', error: undefined, errorKind: undefined, running: assistant.id });
   sessionStore.touch(sid);
 
   const started = Date.now();
   const turn: TurnMeta = { providerId, model: modelName, inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, reasoningTokens: 0, steps: 0 };
   let ended: TurnMeta['ended'];
   let error: string | undefined;
+  let kind: ErrorKind | undefined;
+  // The app refused before calling the model (no key, no model, provider off).
+  let setupFailed = false;
+  // Anything of this attempt reached the screen (text, thinking, a tool call): then a broken
+  // connection can't be retried silently without repeating it.
+  let shown = false;
   // Model-visible output of finished steps, and the text of a step cut short by a stop.
   let produced: ModelMessage[] = [];
   let partial = '';
@@ -175,6 +183,7 @@ async function runTurn(sid: string, text: string, attachments: AttachmentPart[])
   const streamOnce = async (history: ModelMessage[]) => {
     produced = [];
     partial = '';
+    shown = false;
     overBudget = false;
     const budget = contextBudget(sid);
     let startedSteps = 0;
@@ -245,13 +254,16 @@ async function runTurn(sid: string, text: string, attachments: AttachmentPart[])
           partial = '';
           break;
         case 'text-delta':
+          shown = true;
           partial += part.text;
           appendText(sid, assistant.id, 'text', part.text);
           break;
         case 'reasoning-delta':
+          shown = true;
           appendText(sid, assistant.id, 'reasoning', part.text);
           break;
         case 'tool-call':
+          shown = true;
           toolStart.set(part.toolCallId, Date.now());
           if (part.toolName === UI_TOOL) {
             appendPart(sid, assistant.id, { type: 'ui', callId: part.toolCallId, spec: (part.input as { spec?: unknown })?.spec });
@@ -301,16 +313,30 @@ async function runTurn(sid: string, text: string, attachments: AttachmentPart[])
     const body = userText(text, attachments);
     const typed = context ? `<context>\n${context}\n</context>\n\n${body}` : body;
     sessionStore.patch(sid, { history: [...latest.history, { role: 'user', content: userContent(typed, attachments) }] });
-    model = await modelFor(providerId, modelName);
+    try {
+      model = await modelFor(providerId, modelName);
+    } catch (e) {
+      setupFailed = true;
+      throw e;
+    }
     await maybeCompact(sid);
     if (signal.aborted) throw signal.reason;
     let overflowRetried = false;
+    let networkRetried = false;
     for (;;) {
       try {
         await streamOnce(sessionStore.get(sid)?.history ?? []);
         // A long turn may overflow again later; each segment gets its own retry.
         overflowRetried = false;
       } catch (e) {
+        // The connection broke (a VPN node or network switch) before anything of this attempt
+        // was shown and before any tool ran: reconnect once, invisibly (network-retry.ts).
+        if (!signal.aborted && !networkRetried && !shown && isNetworkError(e)) {
+          networkRetried = true;
+          await new Promise((r) => setTimeout(r, 1000));
+          if (signal.aborted) throw signal.reason;
+          continue;
+        }
         if (signal.aborted || overflowRetried || !isContextOverflowError(e)) throw e;
         overflowRetried = true;
         // Overflow (§5.4 step 4): keep the finished steps, compact (inside this turn if it is the
@@ -331,19 +357,20 @@ async function runTurn(sid: string, text: string, attachments: AttachmentPart[])
     else {
       ended = 'error';
       error = e instanceof Error ? e.message : String(e);
+      kind = errorKind(e, { setup: setupFailed });
     }
   } finally {
     if (signal.aborted) ended = 'stopped';
     await releaseRunResources(signal);
     if (controllers.get(sid) === controller) controllers.delete(sid);
-    finishTurn(sid, assistant.id, { userId: userMsg.id, turn, started, ended, error, produced, partial, model, providerId, modelName });
+    finishTurn(sid, assistant.id, { userId: userMsg.id, turn, started, ended, error, kind, produced, partial, model, providerId, modelName });
   }
 }
 
 function finishTurn(
   sid: string,
   assistantId: string,
-  t: { userId: string; turn: TurnMeta; started: number; ended: TurnMeta['ended']; error?: string; produced: ModelMessage[]; partial: string; model?: LanguageModel; providerId: string; modelName: string },
+  t: { userId: string; turn: TurnMeta; started: number; ended: TurnMeta['ended']; error?: string; kind?: ErrorKind; produced: ModelMessage[]; partial: string; model?: LanguageModel; providerId: string; modelName: string },
 ) {
   const s = sessionStore.get(sid);
   if (!s) return; // deleted meanwhile
@@ -363,6 +390,7 @@ function finishTurn(
     running: undefined,
     history: [...after.history, ...t.produced, ...tail],
     error: t.error,
+    errorKind: t.error ? (t.kind ?? 'unknown') : undefined,
     // A stop or an error pauses the queue (§4.4); steering doesn't.
     queuePaused: steered ? false : t.ended && after.queue?.length ? true : after.queuePaused,
     steering: undefined,
@@ -507,7 +535,7 @@ export async function editAndResend(messageId: string, input: SendInput, opts: {
   if (!s) return;
   const cut = cutBefore(s.messages, s.history, messageId);
   if (cut) forgetMessages(sid, s.messages.slice(cut.messages.length));
-  sessionStore.patch(sid, { editing: undefined, draft: undefined, error: undefined, ...(cut ? { messages: cut.messages, history: cut.history } : null) });
+  sessionStore.patch(sid, { editing: undefined, draft: undefined, error: undefined, errorKind: undefined, ...(cut ? { messages: cut.messages, history: cut.history } : null) });
   if (!text && !attachments.length) return;
   await startTurn(sid, text, attachments);
 }

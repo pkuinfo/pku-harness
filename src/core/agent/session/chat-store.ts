@@ -3,6 +3,7 @@ import * as Crypto from 'expo-crypto';
 import { useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 
+import type { ErrorKind } from '@/core/agent/error-kind';
 import { forgetSession } from '@/core/agent/recall';
 import { getDb } from '@/core/store/db';
 import { kv } from '@/core/store/kv';
@@ -104,6 +105,8 @@ export type ChatState = {
   history: ModelMessage[];
   status: 'idle' | 'streaming';
   error?: string;
+  /** What kind of failure `error` is (error-kind.ts), for the chat's error card. */
+  errorKind?: ErrorKind;
   draft?: Draft;
   /** Messages typed while a reply streams (§4.4). */
   queue?: QueuedMessage[];

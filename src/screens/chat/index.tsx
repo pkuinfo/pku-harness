@@ -22,6 +22,7 @@ import { useFocusEnter } from '@/hooks/use-focus-enter';
 import { useTabBarInset } from '@/hooks/use-tab-bar-inset';
 
 import { AgentStatus } from './agent-status';
+import { TurnErrorCard } from './error-card';
 import { Composer } from '@/screens/chat/composer';
 import { composerDraft } from './composer/draft';
 import { JumpToLatest } from './jump-to-latest';
@@ -309,7 +310,7 @@ function Messages() {
       {busy ? <AgentStatus reply={reply ?? chat.messages.at(-1)} startedAt={startedAt} /> : null}
       {/* Only when nothing of the reply arrived; a cut-off reply with content says so (and offers
           重试) in its own footer, so the status is never shown twice. */}
-      {!busy && interruptedTurn(chat) && !hasReplyContent(chat.messages) ? (
+      {!busy && !chat.error && interruptedTurn(chat) && !hasReplyContent(chat.messages) ? (
         <View className="flex-row items-center gap-3">
           <Text variant="callout" tone="muted" className="flex-1">
             {t('chat.reply.interrupted')}
@@ -317,13 +318,7 @@ function Messages() {
           <Button title={t('core.common.retry')} size="sm" variant="secondary" icon="refresh" onPress={() => void retryLast()} />
         </View>
       ) : null}
-      {chat.error ? (
-        <View className="border-l border-down px-3 py-2">
-          <Text variant="callout" tone="down">
-            {chat.error}
-          </Text>
-        </View>
-      ) : null}
+      {!busy && chat.error ? <TurnErrorCard chat={chat} /> : null}
     </>
   );
 }
