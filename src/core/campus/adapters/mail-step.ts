@@ -54,7 +54,7 @@ export function loginStep(location: string | null | undefined): LoginStep {
  * browser list of JSON, text and any type) gets the same answer as XML. JSON bodies go as
  * `application/json;charset=UTF-8`.
  */
-export function webRequestHeaders(contentType: string | undefined, headers: Record<string, string> = {}) {
+export function webRequestHeaders(contentType: string | undefined, headers: Record<string, string> = {}): { contentType: string | undefined; headers: Record<string, string> } {
   const rest = Object.fromEntries(Object.entries(headers).filter(([k]) => !/^(content-type|accept)$/i.test(k)));
   const given = Object.entries(headers).find(([k]) => /^accept$/i.test(k))?.[1];
   const type = contentType ?? Object.entries(headers).find(([k]) => /^content-type$/i.test(k))?.[1];
