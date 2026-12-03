@@ -3,6 +3,8 @@ import CampusHttpModule, { type CampusResponse, type MultipartOptions, type Requ
 import { secrets } from '@/core/store/secrets';
 import { t } from '@/i18n';
 
+import { liftContentType } from './content-type';
+
 /**
  * Named campus HTTP sessions over the native module (modules/campus-http): own cookie jar,
  * manual redirects, HTTP/1.1, no proxy. Cookies are session credentials, so they are persisted
@@ -53,6 +55,7 @@ const UPLOAD_TIMEOUT_MS = 120_000;
 /** One request in a session; Set-Cookie updates the session's jar (persisted afterwards). */
 export async function campusFetch(id: CampusSessionId, req: RequestOptions): Promise<CampusResponse> {
   await ensure(id);
+  req = liftContentType(req);
   if (req.multipart) req = { ...req, method: req.method ?? 'POST', timeoutMs: req.timeoutMs ?? UPLOAD_TIMEOUT_MS };
   let res: CampusResponse;
   try {

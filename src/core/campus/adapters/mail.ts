@@ -143,7 +143,8 @@ async function attempt(username: string, password: string): Promise<MailSession>
     url: `${ENTRY}/login/domainEntLogin`,
     method: 'POST',
     followRedirects: false,
-    headers: { ...HEADERS, 'content-type': FORM, origin: 'https://mail.stu.pku.edu.cn', referer: 'https://mail.stu.pku.edu.cn/' },
+    contentType: FORM,
+    headers: { ...HEADERS, origin: 'https://mail.stu.pku.edu.cn', referer: 'https://mail.stu.pku.edu.cn/' },
     body: form({ pubid: key.pubid, passtype: '3', support_verify_code: '1', domain: DOMAIN, account_name: username, password: encrypted, verify_code: '', secure: '1', all_secure: '1', ch: '', _deviceId: device, _sDeviceId: serverDevice }),
   });
   let step = loginStep(res.location);
@@ -156,7 +157,8 @@ async function attempt(username: string, password: string): Promise<MailSession>
       url: `${ENTRY}/login/mobileLogin${url.slice(url.indexOf('?'))}`,
       method: 'POST',
       followRedirects: false,
-      headers: { ...HEADERS, 'content-type': FORM, origin: ENTRY, referer: url },
+      contentType: FORM,
+      headers: { ...HEADERS, origin: ENTRY, referer: url },
       body: form({ domain: DOMAIN, account_name: account, _version: '', autoEntry: 'true', code: code.trim(), pass_2fa: '1', p: '' }),
     });
     step = loginStep(done.location);
