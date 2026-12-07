@@ -4,6 +4,8 @@ import { credentials, registerCampusService, serviceName } from '../account';
 import { campusFetch, FORM, form, resetSession, type CampusResponse, type RequestOptions } from '../http';
 import { iaaaSignIn, type IaaaApp } from '../iaaa';
 
+import { cwfwSessionExpired } from './cwfw-session';
+
 /**
  * 财务综合信息门户 (cwfw.pku.edu.cn, Wingsoft "网上查询", subsystem WF_CWBS). Campus network only.
  *
@@ -25,7 +27,12 @@ const HEADERS = {
   'accept-language': 'zh,zh-CN;q=0.9',
 };
 
-let ready = false;
+/**
+ * Whether to try the saved session first. Cookies outlive the app process (http.ts persists them),
+ * so a cold start reuses them; only a dead session costs a new IAAA sign-in, which for this app
+ * means a 手机令牌 code (isMobileAuthen.do: IIPF wants OTP).
+ */
+let ready = true;
 let signingIn: Promise<void> | null = null;
 
 /** Any transport failure on this host means it isn't reachable: almost always off campus. */
@@ -92,7 +99,7 @@ async function login() {
     headers: { referer: `${CWFW_BASE}/WFManager/home3.jsp` },
   });
   if (main.status >= 400) throw new Error(t('app.campus.errors.signInHttp', { service: serviceName('cwfw'), status: main.status }));
-  if (timedOut(main)) throw new Error(t('app.campus.errors.cwfwSession'));
+  if (cwfwSessionExpired(main)) throw new Error(t('app.campus.errors.cwfwSession'));
   ready = true;
 }
 
@@ -104,19 +111,15 @@ function ensureLogin() {
   return signingIn;
 }
 
-/** login.rs: a dead session shows the "系统超时" page pointing at login.html (or bounces to IAAA). */
-function timedOut(res: CampusResponse) {
-  if (res.url.includes('iaaa.pku.edu.cn')) return true;
-  if (res.body.length > 8000) return false;
-  return /login\.(html|jsp)/.test(res.body) && /系统超时|会话超时|重新登录/.test(res.body);
-}
-
 async function request(req: RequestOptions, retried = false): Promise<CampusResponse> {
   if (!ready) await ensureLogin();
   const res = await fetchCwfw({ followRedirects: true, ...req, url: req.url.startsWith('http') ? req.url : `${CWFW_BASE}${req.url}` });
-  if (!retried && (res.status === 401 || timedOut(res))) {
+  if (res.status === 401 || cwfwSessionExpired(res)) {
     ready = false;
-    return request(req, true);
+    // Saved or stale session: sign in once and replay (the dead session ran nothing). A session
+    // that is dead right after a fresh sign-in is the server's problem, not the plugin's.
+    if (!retried) return request(req, true);
+    throw new Error(t('app.campus.errors.cwfwSession'));
   }
   return res;
 }
@@ -125,6 +128,7 @@ registerCampusService('cwfw', {
   request: (req) => request(req),
   async reset() {
     ready = false;
+    // Nothing saved to reuse after a reset; the next request signs in.
     await resetSession('cwfw');
   },
 });
