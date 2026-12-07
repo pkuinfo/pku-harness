@@ -3,6 +3,7 @@ import * as Crypto from 'expo-crypto';
 import { t } from '@/i18n';
 
 import { APP_HEADERS, campusFetch, form, FORM, resetSession } from './http';
+import { iaaaFailure } from './iaaa-errors';
 import { currentCodeAsync } from './otp';
 import { encryptPkcs1 } from './rsa';
 import { askVerification } from './verify';
@@ -29,8 +30,6 @@ export class IaaaError extends Error {
   }
 }
 
-/** Codes pkucli documents; anything else shows IAAA's own message (always Chinese). */
-const FRIENDLY: Record<string, () => string> = { E02: () => t('app.campus.errors.activate') };
 /** Our code for wrong credentials (IAAA's own code for it varies). */
 const WRONG_PASSWORD = 'WRONG_PASSWORD';
 
@@ -119,7 +118,9 @@ export async function iaaaLogin(app: IaaaApp, username: string, password: string
     url: `${IAAA_BASE}/getPublicKey.do`,
     headers: { ...APP_HEADERS, 'x-requested-with': 'XMLHttpRequest', referer: `${IAAA_BASE}/oauth.jsp` },
   });
-  const key = parseJson<{ success: boolean; key?: string }>(keyRes.body, '获取公钥');
+  // `version` names the key pair (e.g. "202612"); IAAA rotates it, and the login must say which
+  // one encrypted the password (OAuthLogin.js `keyVersion`, 2026-11-13).
+  const key = parseJson<{ success: boolean; key?: string; version?: string }>(keyRes.body, '获取公钥');
   if (!key.success || !key.key) throw new IaaaError(t('app.campus.errors.noPublicKey'), 'NO_KEY');
 
   const encrypted = encryptPkcs1(key.key, password, (n) => Crypto.getRandomBytes(n));
@@ -132,19 +133,36 @@ export async function iaaaLogin(app: IaaaApp, username: string, password: string
       appid: app.appId,
       userName: username,
       password: encrypted,
+      keyVersion: key.version ?? '',
       randCode: '',
       smsCode: codes.sms ?? '',
       otpCode: codes.otp ?? '',
+      remTrustChk: 'false',
       redirUrl: app.redirectUrl,
     }),
   });
-  const out = parseJson<{ success: boolean; token?: string; errors?: { code?: string; msg?: string } }>(res.body, '登录');
+  const out = parseJson<{ success: boolean; token?: string; showCode?: boolean; errors?: { code?: string; msg?: string } }>(res.body, '登录');
   if (out.success && out.token) return out.token;
   const code = out.errors?.code ?? 'UNKNOWN';
   const msg = out.errors?.msg ?? '';
-  // IAAA answers wrong credentials with this English text (seen on device, 2026-10-18).
-  if (/not correct/i.test(msg)) throw new IaaaError(t('app.campus.errors.wrongPassword'), WRONG_PASSWORD);
-  throw new IaaaError(FRIENDLY[code]?.() ?? (msg || t('app.campus.errors.iaaaFailed')), code);
+  // By IAAA's code, never by its English text: "App ID is NOT correct" and a wrong 手机令牌 code
+  // also end in "NOT correct", and used to be reported as a wrong password (iaaa-errors.ts).
+  switch (iaaaFailure(out)) {
+    case 'wrongPassword':
+      throw new IaaaError(t('app.campus.errors.wrongPassword'), WRONG_PASSWORD);
+    case 'captchaRequired':
+      throw new IaaaError(t('app.campus.errors.iaaaCaptcha'), code);
+    case 'activate':
+      throw new IaaaError(t('app.campus.errors.activate'), code);
+    case 'smsWrong':
+      throw new IaaaError(t('app.campus.errors.iaaaSmsWrong'), code);
+    case 'otpWrong':
+      throw new IaaaError(t('app.campus.errors.iaaaOtpWrong'), code);
+    case 'appRejected':
+      throw new IaaaError(t('app.campus.errors.iaaaAppRejected', { app: app.appId }), code);
+    default:
+      throw new IaaaError(msg ? `${msg}（${code}）` : t('app.campus.errors.iaaaFailed'), code);
+  }
 }
 
 function parseJson<T>(body: string, step: string): T {
