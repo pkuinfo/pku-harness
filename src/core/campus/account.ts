@@ -387,15 +387,19 @@ export type CampusAdapter = {
   request(req: RequestOptions): Promise<CampusResponse>;
   /** Forget the service session (sign-out). */
   reset(): Promise<void>;
-  /** Signed-in hand-off URL for the system browser (carries the session; never given to plugins). */
-  handoff?(): Promise<string>;
+  /**
+   * Signed-in hand-off URL for the system browser (carries the session; never given to plugins).
+   * With `payOrder`, an adapter may return a payment app's link for that order instead
+   * (cwpay: weixin://wap/pay?…).
+   */
+  handoff?(opts?: { payOrder?: string }): Promise<string>;
 };
 
 /** The signed-in hand-off URL of a campus service, for the host to open (services.campus.openSignedIn). */
-export async function campusHandoff(service: string): Promise<string> {
+export async function campusHandoff(service: string, opts?: { payOrder?: string }): Promise<string> {
   const adapter = adapters.get(service);
   if (!adapter?.handoff) throw new Error(`校园服务 ${service} 不支持在浏览器中打开`);
-  return adapter.handoff();
+  return adapter.handoff(opts);
 }
 
 const adapters = new Map<string, CampusAdapter>();

@@ -4,6 +4,7 @@ import { credentials, registerCampusService, serviceName } from '../account';
 import { campusFetch, resetSession, type CampusResponse, type RequestOptions } from '../http';
 import { iaaaSignIn, type IaaaApp } from '../iaaa';
 import { decodeCwpayBody, envelopeState, parseDealcasLocation, parseEnvelope } from './cwpay-crypto';
+import { CWPAY_ORIGIN, payTradeBody, unpayable, wechatDeeplink, wechatPageUrl } from './cwpay-pay';
 
 /**
  * 北京大学收费平台 (cwpay.pku.edu.cn, "收费大厅", vendor datalook): 学费住宿费, 浴卡充值, 网费,
@@ -116,11 +117,49 @@ async function request(req: RequestOptions, attempt = 0): Promise<CampusResponse
   return { ...res, body };
 }
 
+const JSON_CT = 'application/json;charset=UTF-8';
+/** WeChat's checkmweb page answers the weixin:// link only to a phone browser coming from the platform. */
+const PHONE_BROWSER = 'Mozilla/5.0 (Linux; Android 15; SM-S938B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Mobile Safari/537.36';
+
+async function api(url: string, init: Pick<RequestOptions, 'method' | 'body'> = {}) {
+  const res = await request({ url, method: init.method ?? 'GET', body: init.body, contentType: JSON_CT });
+  const env = parseEnvelope(res.body);
+  if (envelopeState(env) !== 'ok') throw new Error(`收费平台：${String(env?.message ?? `HTTP ${res.status}`)}（${url}）`);
+  return env?.data as Record<string, unknown> | string | null;
+}
+
+/**
+ * The 支付 page's WeChat step for an order (cwpay-pay.ts): returns the weixin:// link that opens
+ * WeChat's payment sheet at that order. The link and the session token stay in the harness.
+ */
+async function wechatPayLink(orderId: string): Promise<string> {
+  const order = (await api(`pay/pay/orderTrade/getOrderById/${encodeURIComponent(orderId)}`)) as Record<string, unknown> | null;
+  const why = unpayable(order);
+  if (why) throw new Error(why);
+  const ip = String((await api('pay/open/pay/payrouterref/getClientIp')) ?? '');
+  const trade = (await api('pay/web/third/toPayOrderTrade/', { method: 'POST', body: JSON.stringify(payTradeBody(order!, ip)) })) as Record<string, unknown> | null;
+  const page = wechatPageUrl(trade);
+  if (!page) throw new Error('收费平台没有返回微信支付链接');
+  // Same network path as the platform calls (it gave WeChat this phone's IP), with its Referer.
+  const res = await campusFetch('wxpay', { url: page, followRedirects: true, headers: { referer: `${CWPAY_ORIGIN}/`, 'user-agent': PHONE_BROWSER, accept: 'text/html,*/*' } });
+  const link = wechatDeeplink(res.body);
+  if (!link) throw new Error(`微信支付页没有给出支付链接（HTTP ${res.status}）`);
+  return link;
+}
+
 registerCampusService('cwpay', {
   request: (req) => request(req),
   // services.campus.openSignedIn('cwpay'): the host opens this; plugins never see the token.
-  async handoff() {
+  // With payOrder: WeChat Pay at that order; anything failing falls back to the signed-in site.
+  async handoff(opts) {
     if (!token) await ensureLogin();
+    if (opts?.payOrder) {
+      try {
+        return await wechatPayLink(opts.payOrder);
+      } catch (e) {
+        if (__DEV__) console.log('[cwpay] WeChat Pay link failed', e instanceof Error ? e.message : e);
+      }
+    }
     const { username } = await credentials();
     return handoffUrl(username);
   },

@@ -8,6 +8,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as WebBrowser from 'expo-web-browser';
 import { router } from 'expo-router';
 import { z } from 'zod';
+import { Linking } from 'react-native';
 
 import '@/core/campus/adapters';
 import { campusAccount, campusHandoff, pluginCampusRequest } from '@/core/campus/account';
@@ -235,12 +236,21 @@ const host: HostServices = {
     },
     otpBindFinish: (smsCode) => bindFinish(smsCode),
     otpUnbindLocal: unbindLocal,
-    openSignedIn: async (service) => {
+    openSignedIn: async (service, opts) => {
       if (!campusAccount.get().signedIn) throw new Error(t('app.campus.errors.notSignedIn'));
-      const url = await campusHandoff(service);
+      let url = await campusHandoff(service, opts);
+      // A payment app's link for the order (cwpay → WeChat Pay); without WeChat, the signed-in site.
+      if (/^weixin:\/\/wap\/pay\?/.test(url)) {
+        try {
+          await Linking.openURL(url);
+          return { opened: true, via: 'wechat' };
+        } catch {
+          url = await campusHandoff(service);
+        }
+      }
       if (!/^https:\/\//i.test(url)) throw new Error('无法打开该校园服务');
       await WebBrowser.openBrowserAsync(url, { showTitle: true, enableBarCollapsing: true, createTask: false });
-      return { opened: true };
+      return { opened: true, via: 'site' };
     },
   },
   // Android foreground service for long background activities (capability 'ongoing').
