@@ -11,6 +11,14 @@ describe('cwfwSessionExpired', () => {
     expect(cwfwSessionExpired({ url: URL, body })).toBe(true);
   });
 
+  test('the 404 page an .action returns without a session (since 2026-12-14)', () => {
+    const body = '<div class="font-h3">404</div><p class="title-p">抱歉，您访问的页面不存在</p><a class="back">返&nbsp;&nbsp;回</a>';
+    expect(cwfwSessionExpired({ url: URL, status: 404, body })).toBe(true);
+    expect(cwfwSessionExpired({ url: URL, status: 200, body })).toBe(false);
+    expect(cwfwSessionExpired({ url: 'https://cwfw.pku.edu.cn/WF_CWBS/js/app.js', status: 404, body })).toBe(false);
+    expect(cwfwSessionExpired({ url: URL, status: 404, body: 'Not Found' })).toBe(false);
+  });
+
   test('the 系统超时 page and a bounce to IAAA', () => {
     expect(cwfwSessionExpired({ url: URL, body: '<p>系统超时，请<a href="../login.html">重新登录</a></p>' })).toBe(true);
     expect(cwfwSessionExpired({ url: 'https://iaaa.pku.edu.cn/iaaa/oauth.jsp?appID=IIPF', body: '' })).toBe(true);
