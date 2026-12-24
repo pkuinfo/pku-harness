@@ -30,6 +30,10 @@ import org.pkuinfo.harness.phone.connection.protocol.HelperHandoff
 import org.pkuinfo.harness.phone.connection.protocol.PermissionCommands
 import org.pkuinfo.harness.phone.connection.protocol.RecoveryCapability
 import org.pkuinfo.harness.phone.connection.protocol.RecoveryConsent
+import org.pkuinfo.harness.phone.connection.protocol.AdbLink
+import org.pkuinfo.harness.phone.connection.protocol.AutoOnGate
+import org.pkuinfo.harness.phone.connection.protocol.TcpMode
+import org.pkuinfo.harness.phone.connection.protocol.TcpModeStore
 import org.pkuinfo.harness.phone.connection.protocol.WirelessDebuggingAutoOn
 import org.pkuinfo.harness.phone.connection.protocol.ShellCommandRunner
 import org.pkuinfo.harness.phone.connection.protocol.SuAnswer
@@ -37,18 +41,24 @@ import org.pkuinfo.harness.phone.connection.protocol.SuProbe
 import org.pkuinfo.harness.phone.helper.HelperHub
 import org.pkuinfo.harness.phone.transport.adb.android.AndroidAdb
 import org.pkuinfo.harness.phone.transport.adb.android.NsdAdbServiceFinder
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.net.Inet4Address
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
@@ -71,9 +81,15 @@ class BuiltinShellManager(context: Context, private val hub: HelperHub, private 
     /** 已 root 的手机上「用 root 启动手机助手」「允许 Mika 执行 root 命令」两个开关;变了就让看门狗按新的情况再试。 */
     val root = RootControl(app, scope) { engine.rootChanged() }
 
+    /** "Works on any network" (off by default): keeps an adbd port open so the helper restarts without Wi-Fi. */
+    val tcp = TcpMode(PrefsTcpModeStore(app), ::answers)
+
+    /** A Copilot task is running: opening the port would kill the helper under it, so it waits. */
+    @Volatile var busy: () -> Boolean = { false }
+
     private val platform: AndroidPlatform by lazy {
         AndroidPlatform(
-            app, hub, root,
+            app, hub, root, tcp,
             { lastConnectCandidates = it },
             { _scanningPorts.value = it },
             { lastHelperLaunchStage = it },
@@ -131,6 +147,82 @@ class BuiltinShellManager(context: Context, private val hub: HelperHub, private 
         engine.retry()
     }
 
+    /**
+     * The user's switch. Turning it on opens the port at once when Wireless debugging is available.
+     * [stayConnected] false: the user is disconnecting, so nothing is started again afterwards.
+     */
+    suspend fun setTcpMode(on: Boolean, stayConnected: Boolean = true) {
+        if (on) {
+            tcp.turnOn()
+            openTcpPort()
+            return
+        }
+        if (!tcp.on) return
+        withContext(Dispatchers.IO) {
+            tcp.lock.withLock {
+                val connection = tcp.port?.takeIf(::answers)?.let { port ->
+                    runCatching { AdbConnection.open(LOCALHOST, port, AndroidAdb.tls(AndroidAdb.identity(app))) }
+                        .onFailure { Log.w(TCP_TAG, "could not reach the port to close it", it) }.getOrNull()
+                }
+                if (connection.use { c -> tcp.turnOff(c?.let(::link)) }) turnUsbDebuggingBackOff(stayConnected)
+            }
+        }
+        if (stayConnected) engine.retry()
+    }
+
+    /**
+     * USB debugging was off before the mode turned it on. Turning it off stops adbd even with Wireless
+     * debugging on (seen on Android 17), and only switching Wireless debugging off and on starts it again.
+     */
+    private suspend fun turnUsbDebuggingBackOff(stayConnected: Boolean) {
+        val cr = app.contentResolver
+        val wireless = platform.wirelessDebugging() == true
+        delay(ADBD_SETTLE_MS)
+        if (DeveloperSettings.turnOffUsbDebugging(cr)) {
+            if (!wireless) return
+            delay(ADBD_SETTLE_MS)
+            DeveloperSettings.turnOffWirelessDebugging(cr)
+            if (!stayConnected) return
+            delay(ADBD_SETTLE_MS)
+            wirelessAutoOn.turnOn()
+            wirelessAutoOn.reset()
+        } else if (!stayConnected && wireless) {
+            // Disconnecting takes the grant back first; the paired connection can still do it. Both go off,
+            // Wireless debugging first: the command dies with adbd.
+            runCatching {
+                platform.connect().use { link(it).exec("settings put global adb_wifi_enabled 0; settings put global adb_enabled 0") }
+            }.onFailure { Log.w(TCP_TAG, "USB debugging may stay on", it) }
+        } else {
+            Log.w(TCP_TAG, "USB debugging stays on")
+        }
+    }
+
+    /**
+     * Opens the port while the helper is already running (after a restart, a new Wi-Fi, or the switch).
+     * Without a way to reach adbd it does nothing, so a running helper is never lost for it; starting the
+     * helper opens the port as well ([AndroidPlatform.launchHelper]).
+     */
+    private suspend fun openTcpPort() {
+        if (!platform.paired() || tcp.port == null || busy()) return
+        withContext(Dispatchers.IO) {
+            if (tcp.ready()) return@withContext
+            if (hub.shell.value == null) return@withContext engine.need()
+            if (platform.wirelessDebugging() == false) {
+                if (wirelessAutoOn.gate(platform.wifiConnected()) != AutoOnGate.Act || !wirelessAutoOn.turnOn()) return@withContext
+            }
+            try {
+                tcp.lock.withLock {
+                    var port = 0
+                    platform.connect(onPort = { port = it }).use { if (tcp.wantsArming(port) && !busy()) platform.arm(it) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TCP_TAG, "could not open the port", e)
+            }
+        }
+    }
+
     @Synchronized
     fun start() {
         if (started || Build.VERSION.SDK_INT < MIN_SDK) return
@@ -151,17 +243,27 @@ class BuiltinShellManager(context: Context, private val hub: HelperHub, private 
                 NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
                     .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(),
                 object : ConnectivityManager.NetworkCallback() {
-                    override fun onAvailable(network: Network) = e.wifiAvailable()
+                    override fun onAvailable(network: Network) {
+                        e.wifiAvailable()
+                        if (tcp.on) scope.launch {
+                            // Let a surviving helper hand itself over first (the engine's own grace period).
+                            delay(TCP_AFTER_WIFI_MS)
+                            openTcpPort()
+                        }
+                    }
                 },
             )
         }
         e.start()
+        // A helper that outlived the app hands itself over without a new connection: look at the port once.
+        if (tcp.on) scope.launch(Dispatchers.IO) { tcp.ready() }
     }
 
     private class AndroidPlatform(
         private val app: Context,
         private val hub: HelperHub,
         private val root: RootControl,
+        private val tcp: TcpMode,
         private val candidates: (ConnectCandidates) -> Unit,
         private val scanning: (Boolean) -> Unit,
         private val launchStage: (String) -> Unit,
@@ -242,6 +344,8 @@ class BuiltinShellManager(context: Context, private val hub: HelperHub, private 
             cm.allNetworks.any { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true }
         }.getOrDefault(true)
 
+        override fun tcpReady() = tcp.ready()
+
         override suspend fun findPairingPort(timeoutMs: Long): Int? =
             finder.findPorts(AdbServiceTypes.PAIRING, timeoutMs).firstOrNull()
                 .also { Log.i(PAIRING_TAG, if (it != null) "found the pairing window on port $it" else "no pairing window within $timeoutMs ms") }
@@ -256,7 +360,18 @@ class BuiltinShellManager(context: Context, private val hub: HelperHub, private 
             // 助手每次交接前都核对 Mika 的签名
             val command = HelperHandoff.command(app.applicationInfo.sourceDir, app.packageName, Process.myUid(), ownCertPin(app))
             launchStage("adb_connecting")
-            val connection = connect(tls)
+            val connection = tcp.lock.withLock {
+                var port = 0
+                val first = connect(tls) { port = it }
+                if (!tcp.wantsArming(port)) first
+                else {
+                    // Opening the port restarts adbd: do it before the helper exists, then connect again
+                    // (through the port, or Wireless debugging's new one when this phone refused).
+                    launchStage("tcp_opening")
+                    launchStage(if (first.use { arm(it) }) "tcp_open" else "tcp_refused")
+                    connect(tls)
+                }
+            }
             launchStage("adb_connected")
             // 流开着 sh 就一直等;交接到了(或超时)再关,交接结果仍由引擎从 HelperHub 判断
             val before = hub.shell.value
@@ -270,10 +385,14 @@ class BuiltinShellManager(context: Context, private val hub: HelperHub, private 
             }
         }
 
-        suspend fun connect(tls: AdbTls = AndroidAdb.tls(AndroidAdb.identity(app))): AdbConnection =
+        suspend fun arm(connection: AdbConnection): Boolean =
+            tcp.arm(link(connection)).also { Log.i(TCP_TAG, if (it) "port open" else "port did not open") }
+
+        suspend fun connect(tls: AdbTls = AndroidAdb.tls(AndroidAdb.identity(app)), onPort: (Int) -> Unit = {}): AdbConnection =
             AdbConnectPort(
                 ::tlsPort, finder, portCache, report = candidates, scan = scan, manual = { manualPort.getAndSet(null) }, scanning = scanning,
-            ).connect { host, port -> AdbConnection.open(host, port, tls) }
+                fixed = { tcp.port },
+            ).connect { host, port -> AdbConnection.open(host, port, tls).also { onPort(port); tcp.connected(port) } }
 
         /** 扫端口时只扫本机自己:127.0.0.1 和 Wi-Fi 上的 IPv4 地址。 */
         private fun localHosts(): List<String> = listOf(LOCALHOST) + runCatching {
@@ -314,10 +433,40 @@ class BuiltinShellManager(context: Context, private val hub: HelperHub, private 
         private const val PAIRING_TAG = "HarnessPairing"
         /** 安卓原版 adbd 把无线调试的连接端口写在这个系统属性里;读不到时靠缓存、mDNS、扫本机端口和用户填的端口。 */
         private const val TLS_PORT_PROPERTY = "service.adb.tls.port"
+        private const val TCP_TAG = "HarnessTcpMode"
+        private const val TCP_AFTER_WIFI_MS = 5_000L
+        /** Lets the system finish restarting adbd before the next debugging switch changes. */
+        private const val ADBD_SETTLE_MS = 1_500L
+        private const val PROBE_MS = 500
         private const val LOCALHOST = AdbConnectPort.LOCALHOST
         private const val PORT_RANGE_FILE = "/proc/sys/net/ipv4/ip_local_port_range"
         private const val HANDOFF_WAIT_MS = 15_000L
         /** 看门狗经 su 起助手时等 su 回话(授权过的马上回;要弹授权框时给用户一点时间)。 */
         private const val ROOT_ASK_MS = 45_000L
+
+        private fun answers(port: Int): Boolean =
+            runCatching { Socket().use { it.connect(InetSocketAddress(LOCALHOST, port), PROBE_MS) } }.isSuccess
+
+        private fun link(connection: AdbConnection) = object : AdbLink {
+            override fun exec(command: String) = connection.exec(command).use { it.readText() }
+            override fun service(name: String) = connection.open(name).use { it.readText() }
+        }
     }
+}
+
+/** [TcpMode]'s choice, next to the pairing state it depends on. */
+private class PrefsTcpModeStore(context: Context) : TcpModeStore {
+    private val prefs = context.getSharedPreferences("copilot_tcp_mode", Context.MODE_PRIVATE)
+    override var on: Boolean
+        get() = prefs.getBoolean("on", false)
+        set(value) { prefs.edit().putBoolean("on", value).apply() }
+    override var port: Int
+        get() = prefs.getInt("port", 0)
+        set(value) { prefs.edit().putInt("port", value).apply() }
+    override var attempts: Int
+        get() = prefs.getInt("attempts", 0)
+        set(value) { prefs.edit().putInt("attempts", value).apply() }
+    override var openedUsbDebugging: Boolean
+        get() = prefs.getBoolean("openedUsbDebugging", false)
+        set(value) { prefs.edit().putBoolean("openedUsbDebugging", value).apply() }
 }

@@ -48,6 +48,7 @@ object PhoneRuntime {
     fun initialize(context: Context) {
         appContext = context.applicationContext
         UiText.source = ResourceTexts { context.applicationContext.resources }
+        PhonePlatform.of(context).shellManager.busy = { sessionIdentity != null || control?.state() != null }
         AccessibilityParking.watch(context) { sessionIdentity != null || control?.state() != null }
     }
 
@@ -100,6 +101,10 @@ object PhoneRuntime {
             },
             "helperFailure" to (helper as? BuiltinShellStatus.Failed)?.reason?.name,
             "paired" to engine.paired,
+            // Works on any network: off / waiting / ready / failed.
+            "anyNetwork" to platform.shellManager.tcp.state.value.name.lowercase(),
+            // Starting the helper from a computer over USB debugging, no Wi-Fi needed.
+            "startCommand" to platform.shellManager.usbScript.command(),
             // Settings' "Pair device with pairing code" dialog, looked for while pairing is followed.
             "pairing" to when (engine.pairingDiscovery.value) {
                 PairingDiscovery.Idle -> "idle"

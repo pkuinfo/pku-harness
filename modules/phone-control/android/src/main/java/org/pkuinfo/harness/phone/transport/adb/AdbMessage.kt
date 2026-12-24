@@ -33,6 +33,9 @@ class AdbMessage(val command: Int, val arg0: Int, val arg1: Int, val data: ByteA
         const val VERSION = 0x01000001
         const val VERSION_SKIP_CHECKSUM = 0x01000001
         const val STLS_VERSION = 0x01000000
+        /** AUTH 的 arg0:设备发来要签名的随机数 / 我们回的签名。 */
+        const val AUTH_TOKEN = 1
+        const val AUTH_SIGNATURE = 2
         const val MAX_PAYLOAD = 1024 * 1024
         const val HEADER_SIZE = 24
         private val EMPTY = ByteArray(0)

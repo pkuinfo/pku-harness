@@ -41,7 +41,20 @@ class AdbIdentity(val keyPair: KeyPair, val name: String) {
         Base64.getEncoder().encodeToString(AdbPublicKey.encode(publicKey)) + " " + name.replace(Regex("\\s"), "_")
     }
 
+    /**
+     * 回答 adbd 的 AUTH(经典 TCP 端口没有 TLS):20 字节 [token] 当作 SHA-1 摘要做 PKCS#1 v1.5 签名
+     * (libcrypto_utils 的 `RSA_sign(NID_sha1, token)`)。
+     */
+    fun signAuthToken(token: ByteArray): ByteArray {
+        require(token.size == AUTH_TOKEN_SIZE) { "adb auth tokens are $AUTH_TOKEN_SIZE bytes" }
+        return Signature.getInstance("NONEwithRSA").run { initSign(keyPair.private); update(SHA1_DIGEST_INFO + token); sign() }
+    }
+
     companion object {
+        const val AUTH_TOKEN_SIZE = 20
+        /** DER 的 DigestInfo { SHA-1, NULL, OCTET STRING(20) } 前缀(RFC 8017 §9.2)。 */
+        private val SHA1_DIGEST_INFO = byteArrayOf(0x30, 0x21, 0x30, 0x09, 0x06, 0x05, 0x2b, 0x0e, 0x03, 0x02, 0x1a, 0x05, 0x00, 0x04, 0x14)
+
         /** 新钥匙的公开指数:F4(65537)。读回钥匙时拿不到指数就按它补,并验证补得对。 */
         val PUBLIC_EXPONENT: BigInteger = RSAKeyGenParameterSpec.F4
 

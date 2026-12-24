@@ -53,6 +53,14 @@ object DeveloperSettings {
     fun turnOnWirelessDebugging(cr: ContentResolver): Boolean =
         runCatching { Settings.Global.putInt(cr, ADB_WIFI_ENABLED, 1) }.getOrDefault(false)
 
+    /** 关掉无线调试;只用在 USB 调试撤回之后,关了再开才能让 adbd 重新起来。 */
+    fun turnOffWirelessDebugging(cr: ContentResolver): Boolean =
+        runCatching { Settings.Global.putInt(cr, ADB_WIFI_ENABLED, 0) }.getOrDefault(false)
+
+    /** 关掉 USB 调试(要有修改系统设置的授权);只用来撤回 [org.pkuinfo.harness.phone.connection.protocol.TcpMode] 自己打开的那一次。 */
+    fun turnOffUsbDebugging(cr: ContentResolver): Boolean =
+        runCatching { Settings.Global.putInt(cr, Settings.Global.ADB_ENABLED, 0) }.getOrDefault(false)
+
     fun usbDebugging(cr: ContentResolver): Boolean = Settings.Global.getInt(cr, Settings.Global.ADB_ENABLED, 0) == 1
 
     /** 「关于手机」,版本号在这里(有的手机在它下面的「软件信息」里)。 */

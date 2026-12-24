@@ -80,6 +80,36 @@ screen is a numbered checklist derived from live readiness (`plugins/plugins/cop
 
 With `WRITE_SECURE_SETTINGS` held, the helper watchdog turns Wireless debugging back on by
 itself when it needs to reconnect (`WirelessDebuggingAutoOn`; stops on networks that refuse it).
+
+### Works on any network
+
+Android runs Wireless debugging only on Wi-Fi, and `init` kills everything adbd started when adbd
+stops or restarts, `setsid` or not. So without this option the helper is lost when the phone leaves
+Wi-Fi with USB debugging off, and it can't be started again until the next Wi-Fi. *Works on any
+network* (off by default, offered on a paired phone; `connection/protocol/TcpMode.kt`) uses adbd's
+classic TCP mode:
+
+- Over the Wireless debugging connection, before starting the helper, it turns USB debugging on
+  (`settings put global adb_enabled 1`) and opens `tcpip:<port>`: a random port in 20000-29999,
+  chosen once. adbd restarts and listens there without Wi-Fi until the phone restarts.
+- The helper is then started through that port. It has no TLS: adbd asks for a signature (`AUTH`)
+  and accepts the key paired through Wireless debugging. A rejected key is never offered for
+  approval, so no system prompt appears.
+- With the helper already running, the port is opened at once when the switch is turned on, or five
+  seconds after Wi-Fi connects; never during a Copilot task (the helper restarts).
+- After a phone restart the port is gone and the app needs Wi-Fi once. States: *waiting* (needs
+  Wi-Fi), *ready*, *failed* (three refusals; turning the switch on again retries).
+- Turning it off, or *Disconnect*, closes the port (`usb:`) and turns USB debugging off again if it
+  was this option that turned it on. That stops adbd even with Wireless debugging on, so the app then
+  switches Wireless debugging off and on (a disconnect leaves it off). A disconnect without Wi-Fi can
+  leave USB debugging on.
+
+The port can't be limited to loopback: the shell may not set `service.adb.listen_addrs`. Devices on
+the same network can reach it, but adbd serves only approved keys and asks the user about others.
+The switch is the user's; the agent has no tool for it.
+
+*Start from a computer* on the setup screen shows the USB command, which needs no Wi-Fi.
+
 *Disconnect* revokes what the helper granted (`RecoveryPermissions.revokeAll`) before unpairing.
 The helper still connects only to this phone (`AdbHosts` rejects non-local targets).
 

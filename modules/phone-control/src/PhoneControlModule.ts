@@ -13,6 +13,8 @@ declare class PhoneControlModule extends NativeModule<{ onControlStopped: (event
   stopPairing(): Promise<void>;
   connect(port: number | null): Promise<PhoneReadiness>;
   disconnect(): Promise<void>;
+  /** "Works on any network". Missing on APKs before 1.0.40. */
+  setAnyNetwork?(on: boolean): Promise<PhoneReadiness>;
   apps(): Promise<PhoneApp[]>;
   begin(packages: string[]): Promise<{ sessionId: string; packages: string[] }>;
   allow(sessionId: string, packageName: string): Promise<{ sessionId: string; packages: string[] } | NativeFailure>;

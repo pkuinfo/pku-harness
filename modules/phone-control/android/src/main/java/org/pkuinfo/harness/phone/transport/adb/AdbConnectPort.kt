@@ -50,6 +50,8 @@ class AdbConnectPort(
     private val scanning: (Boolean) -> Unit = {},
     private val localHost: String = LOCALHOST,
     private val tlsRetryDelayMs: Long = 300,
+    /** 经典 TCP 端口(见 TcpMode),开着这一项时最先试;不进缓存,缓存只记无线调试的端口。 */
+    private val fixed: () -> Int? = { null },
 ) {
     /** 用 [open] 依次试候选,返回第一个连上的结果;一个都连不上时抛有端口拒了我们的 UNAUTHORIZED,否则抛最后一个错。 */
     suspend fun <T> connect(open: (host: String, port: Int) -> T): T {
@@ -58,9 +60,11 @@ class AdbConnectPort(
         var last: AdbConnectionException? = null
         var rejected: AdbConnectionException? = null
         val manualPort = manual()?.takeIf { it in 1..65535 }
+        val fixedPort = fixed()
         var scanResult: ScanResult? = null
         fun local(vararg ports: Int?) = ports.filterNotNull().map { AdbEndpoint(localHost, it) }
         val sources: List<suspend () -> List<AdbEndpoint>> = listOf(
+            { local(fixedPort) },
             { local(cache.load()) },
             { local(property()) },
             { finder.findPorts(AdbServiceTypes.CONNECT, mdnsTimeoutMs).map { AdbEndpoint(localHost, it) } },
@@ -95,7 +99,7 @@ class AdbConnectPort(
                     var retried = false
                     while (true) {
                         try {
-                            return open(ep.host, ep.port).also { cache.save(ep.port); connected = true }
+                            return open(ep.host, ep.port).also { if (ep.port != fixedPort) cache.save(ep.port); connected = true }
                         } catch (e: AdbConnectionException) {
                             // 地址策略失败不是这个端口暂时不可用:不能换端口继续,更不能稍后自动重试。
                             if (e.reason == AdbConnectionException.Reason.NOT_LOCAL) throw e
@@ -118,7 +122,7 @@ class AdbConnectPort(
             val s = scanResult
             report(
                 ConnectCandidates(
-                    property = counts[1], mdns = counts[2], cache = counts[0], connected = connected,
+                    property = counts[2], mdns = counts[3], cache = counts[1], connected = connected,
                     scanned = s != null, scanOpen = s?.open ?: 0, scanAdb = s?.adb ?: 0, manual = manualPort != null,
                 ),
             )

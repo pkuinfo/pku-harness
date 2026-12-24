@@ -51,6 +51,12 @@ export const phoneService: PhoneService = {
   stopPairing: () => native().stopPairing(),
   connect: (port) => native().connect(port ?? null),
   disconnect: () => native().disconnect(),
+  setAnyNetwork: async (on) => {
+    const module = native();
+    // An OTA can reach an APK built before it existed.
+    if (typeof module.setAnyNetwork !== 'function') throw new Error('This app version cannot restart Copilot without Wi-Fi. Update PKU harness.');
+    return module.setAnyNetwork(on);
+  },
   apps: () => native().apps(),
   begin: (packages, signal) => leases.begin(() => native().begin(packages), signal),
   // Widens a running session only after a grant prompt (copilot.requestApp); the run must own it.

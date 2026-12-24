@@ -27,6 +27,8 @@ interface BuiltinShellPlatform {
     /** 无线调试开关;读不到为 null(不拦着往下走)。 */
     fun wirelessDebugging(): Boolean?
     fun wifiConnected(): Boolean
+    /** 经典 TCP 端口开着(见 [TcpMode]):不用无线调试、不用 Wi-Fi 也能起助手。阻塞。 */
+    fun tcpReady(): Boolean = false
     suspend fun findPairingPort(timeoutMs: Long): Int?
     /** 用配对码配对;失败抛 [AdbPairingException]。 */
     fun pair(port: Int, code: String)
@@ -208,7 +210,11 @@ class BuiltinShellEngine(
         if (helper.value != null || !platform.paired() || rootStart) return
         if (autoOn?.writing == true) return
         if (platform.wirelessDebugging() == false) {
-            _status.value = offStatus()
+            scope.launch {
+                // 离开 Wi-Fi 时系统会关掉无线调试:经典 TCP 端口还在就经它接着起
+                if (withContext(io) { platform.tcpReady() }) schedule(0)
+                else if (helper.value == null) _status.value = offStatus()
+            }
             return
         }
         autoOn?.reset()
@@ -284,7 +290,7 @@ class BuiltinShellEngine(
             _status.value = idleStatus()
             return@withLock
         }
-        if (platform.wirelessDebugging() == false && !turnOnWirelessDebugging()) return@withLock
+        if (platform.wirelessDebugging() == false && !withContext(io) { platform.tcpReady() } && !turnOnWirelessDebugging()) return@withLock
         _status.value = BuiltinShellStatus.Connecting
         val failure = attempt()
         if (failure == null) {

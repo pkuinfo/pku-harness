@@ -133,12 +133,21 @@ class PhoneControlModule : Module() {
             } else manager.engine.retry()
             PhoneRuntime.readiness(context)
         }
+        AsyncFunction("setAnyNetwork") Coroutine { on: Boolean ->
+            val platform = PhonePlatform.of(context)
+            platform.start()
+            require(!on || platform.shellManager.engine.paired) { "Pair through Wireless debugging first" }
+            platform.shellManager.setTcpMode(on)
+            PhoneRuntime.readiness(context)
+        }
         AsyncFunction("disconnect") Coroutine { ->
             PhoneRuntime.end(context)
             val platform = PhonePlatform.of(context)
             platform.pairing.end()
             // Take back what the helper granted while it is still connected, then forget the pairing.
             runCatching { platform.recovery.revokeAll() }
+            // Closes the port while the key that can reach it still exists.
+            runCatching { platform.shellManager.setTcpMode(false, stayConnected = false) }
             platform.shellManager.engine.unpair()
         }
         AsyncFunction("apps") {

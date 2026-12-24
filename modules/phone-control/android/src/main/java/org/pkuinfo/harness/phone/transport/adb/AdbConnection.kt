@@ -33,6 +33,7 @@ class AdbConnectionException(val reason: Reason, message: String, cause: Throwab
 /**
  * 到 adbd 的一条连接。握手:发 CNXN → 设备回 STLS → 回 STLS 并以已配对的证书做 TLS 1.3 →
  * 设备在 TLS 上发 CNXN(横幅)。之后在其上多路复用流:OPEN → OKAY,WRTE 每包都要等对方 OKAY。
+ * 经典 TCP 端口(`tcpip:`)不走 TLS:设备回 AUTH,签名后直接 CNXN。
  * 不声明任何 feature(不用 delayed ack),OPEN 的 arg1 因此为 0。
  */
 class AdbConnection private constructor(
@@ -252,8 +253,28 @@ class AdbConnection private constructor(
                     if (cnxn.command != AdbMessage.CNXN) throw AdbConnectionException(AdbConnectionException.Reason.PROTOCOL, "expected CNXN, got $cnxn")
                     finish(ssl, input, ssl.outputStream, cnxn, timeoutMs)
                 }
-                AdbMessage.AUTH -> throw AdbConnectionException(AdbConnectionException.Reason.UNAUTHORIZED, "device asks for legacy RSA auth (not a wireless-debugging port?)")
+                AdbMessage.AUTH -> authenticate(plain, out, tls.identity, first, timeoutMs)
                 else -> throw AdbConnectionException(AdbConnectionException.Reason.PROTOCOL, "unexpected $first")
+            }
+        }
+
+        /**
+         * 经典 TCP 端口(见 TcpMode):对随机数签名;配对过无线调试的钥匙也在 adb_keys 里,设备直接认。
+         * 不认时设备再发一个 AUTH;这里不接着交公钥(那会弹「允许 USB 调试吗」),按没授权处理。
+         */
+        private fun authenticate(plain: Socket, out: OutputStream, identity: AdbIdentity, first: AdbMessage, timeoutMs: Int): AdbConnection {
+            if (first.arg0 != AdbMessage.AUTH_TOKEN || first.data.size != AdbIdentity.AUTH_TOKEN_SIZE) {
+                throw AdbConnectionException(AdbConnectionException.Reason.PROTOCOL, "unexpected $first")
+            }
+            out.write(AdbMessage(AdbMessage.AUTH, AdbMessage.AUTH_SIGNATURE, 0, identity.signAuthToken(first.data)).encode())
+            out.flush()
+            val input = DataInputStream(plain.getInputStream())
+            val reply = AdbMessage.read(input)
+                ?: throw AdbConnectionException(AdbConnectionException.Reason.PROTOCOL, "device closed the connection during auth")
+            return when (reply.command) {
+                AdbMessage.CNXN -> finish(plain, input, out, reply, timeoutMs)
+                AdbMessage.AUTH -> throw AdbConnectionException(AdbConnectionException.Reason.UNAUTHORIZED, "device rejected our key")
+                else -> throw AdbConnectionException(AdbConnectionException.Reason.PROTOCOL, "unexpected $reply")
             }
         }
 
